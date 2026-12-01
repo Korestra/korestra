@@ -1,0 +1,13 @@
+{
+  "results": [
+    {
+      "id": "41001",
+      "status": "current",
+      "pageId": "2002",
+      "version": { "number": 1, "authorId": "712020:editor", "createdAt": "2026-09-17T12:30:00.000Z" },
+      "body": { "storage": { "representation": "storage",
+        "value": "<p>Decision: the reconnect storm is fixed by backoff, not by a larger pool.</p>" } }
+    }
+  ],
+  "_links": { "base": "https://example.atlassian.net/wiki" }
+}

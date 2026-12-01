@@ -1,0 +1,16 @@
+{
+  "full_name": "rust-lang/rustlings",
+  "default_branch": "main",
+  "archived": false,
+  "private": false,
+  "size": 4438,
+  "pushed_at": "2026-08-30T07:00:57Z",
+  "description": "Small exercises to get you used to reading and writing Rust code",
+  "topics": [
+    "rust",
+    "exercises",
+    "learning"
+  ],
+  "language": "Rust",
+  "homepage": "https://rustlings.rust-lang.org"
+}

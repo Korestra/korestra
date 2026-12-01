@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "channel": "C001GENERAL",
+  "messages": [
+    {
+      "ts": "1758000000.000100",
+      "user": "U1ALICE",
+      "text": "We ship the payments fix behind a flag on Thursday.",
+      "type": "message",
+      "thread_ts": "1758000000.000100",
+      "reply_count": 2
+    },
+    {
+      "ts": "1758000050.000110",
+      "user": "U2BOB",
+      "text": "Flag name is `payments_v2_rollout`, owner: alice.",
+      "type": "message",
+      "thread_ts": "1758000000.000100"
+    },
+    {
+      "ts": "1758000060.000120",
+      "user": "U3CAROL",
+      "text": "Staging soak starts Wednesday 09:00 UTC.",
+      "type": "message",
+      "thread_ts": "1758000000.000100"
+    }
+  ],
+  "has_more": false,
+  "response_metadata": { "next_cursor": "" }
+}

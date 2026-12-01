@@ -1,0 +1,40 @@
+{
+  "results": [
+    {
+      "id": "2001",
+      "status": "current",
+      "title": "Trading Ops Runbook",
+      "spaceId": "11101",
+      "parentId": null,
+      "version": { "number": 1, "createdAt": "2026-09-17T10:00:00.000Z", "authorId": "712020:owner" }
+    },
+    {
+      "id": "2002",
+      "status": "current",
+      "title": "Order execution latency",
+      "spaceId": "11101",
+      "parentId": "2001",
+      "version": { "number": 1, "createdAt": "2026-09-17T10:05:00.000Z", "authorId": "712020:owner" }
+    },
+    {
+      "id": "2003",
+      "status": "archived",
+      "title": "Risk limits (superseded)",
+      "spaceId": "11101",
+      "parentId": "2001",
+      "version": { "number": 2, "createdAt": "2026-09-17T11:00:00.000Z", "authorId": "712020:owner" }
+    },
+    {
+      "id": "2999",
+      "status": "current",
+      "title": "Foreign-space page",
+      "spaceId": "11199",
+      "parentId": null,
+      "version": { "number": 1, "createdAt": "2026-09-17T10:06:00.000Z", "authorId": "712020:owner" }
+    }
+  ],
+  "_links": {
+    "base": "https://example.atlassian.net/wiki",
+    "self": "/api/v2/pages?space-id=11101&limit=50"
+  }
+}

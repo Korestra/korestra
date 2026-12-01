@@ -1,0 +1,27 @@
+[
+  {
+    "number": 1234,
+    "title": "Exercises fail on Windows",
+    "state": "open",
+    "updated_at": "2026-08-29T10:00:00Z",
+    "comments": 4,
+    "body": "some body",
+    "user": {
+      "login": "someone"
+    },
+    "pull_request": {
+      "url": "https://api.github.com/.../pulls/1234"
+    }
+  },
+  {
+    "number": 1235,
+    "title": "Fix typo in README",
+    "state": "closed",
+    "updated_at": "2026-08-28T09:00:00Z",
+    "comments": 1,
+    "body": "typo",
+    "user": {
+      "login": "other"
+    }
+  }
+]

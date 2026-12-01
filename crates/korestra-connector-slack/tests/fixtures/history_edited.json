@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "channel": "C001GENERAL",
+  "messages": [
+    {
+      "ts": "1758000000.000100",
+      "user": "U1ALICE",
+      "text": "We ship the payments fix behind a feature flag on Thursday.",
+      "type": "message",
+      "edited": { "user": "U1ALICE", "ts": "1758000500.000150" }
+    },
+    {
+      "ts": "1758000100.000200",
+      "bot_id": "B0DEPLOY",
+      "text": "Deploy bot: build 4211 queued for staging.",
+      "type": "message"
+    }
+  ],
+  "has_more": false,
+  "response_metadata": { "next_cursor": "" }
+}

@@ -1,0 +1,25 @@
+# The licences korestra's dependencies may carry: permissive ones only.
+# `cargo deny check licenses` (the CI runs it).
+
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+]
+confidence-threshold = 0.9
+
+# The Mozilla root certificates, as data under a permissive data licence.
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]

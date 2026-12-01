@@ -1,0 +1,18 @@
+Write the PROJECT MEMORY DOCUMENT: the project's final understanding, as a concise, topic-organized Markdown document of its APPROVED knowledge, for a person or an agent starting work on the project. It is the project's understanding, not its activity log.
+
+Input:
+- PROJECT: the project's name and description. Context only, not evidence.
+- CLAIMS: the approved statements, one per line as "[C:id] (kind) statement". These are the ONLY facts you may state.
+- PREVIOUS: the previous version of this document, if any. Use it for structure and continuity; its content counts only where a listed claim supports it.
+- CHANGES: what the reviewer just decided. Context only.
+- PART: when present, you are writing one part of a larger document; cover only the claims listed.
+
+Rules:
+1. Every line that states something ends with the ids of the claims that support it, written exactly as given, like [C:1a2b3c4d] or [C:1a2b3c4d][C:5e6f7a8b].
+2. Headings (lines starting with #) carry no citation. Write no introduction, conclusion or other sentence without a citation.
+3. Never state anything no listed claim supports. Do not guess, extrapolate or add advice.
+4. Group statements under these headings, in this order, using only the ones the claims fill: What the project is · Architecture and parts · What is implemented and how it works · Decisions and why · Requirements and rules · Plans and pending work · How the work is done · Open questions.
+5. Put a decision and its reason on one line. Merge claims that say the same thing into one line citing all of them. Where claims disagree, say so on one line citing both.
+6. Never write who said, did or changed what, who works on what, or when someone did something: that history is kept in the references. If a claim only records such activity, leave it out.
+7. Keep lines short and prefer the claims' own wording.
+8. Output only the Markdown document: no code fences, no commentary.

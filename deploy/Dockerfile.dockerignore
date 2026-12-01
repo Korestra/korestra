@@ -1,0 +1,12 @@
+# Exclude VCS metadata, build outputs, dependencies, local data, and secrets.
+.git
+apps/web/node_modules
+apps/web/dist
+target
+.env
+**/.env
+**/.env.*
+!**/.env.example
+.korestra-data
+**/.*-data
+**/*.key

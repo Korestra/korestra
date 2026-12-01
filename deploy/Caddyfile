@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# HTTPS in front of Korestra: Caddy gets and renews a certificate for the
+# domain by itself (ports 80 and 443 must reach this VM).
+memory.example.com {
+	@not_sse not header Accept *text/event-stream*
+	encode @not_sse gzip
+	reverse_proxy 127.0.0.1:8787 {
+		# Chat answers stream (Server-Sent Events): pass each piece on at once.
+		flush_interval -1
+	}
+}
