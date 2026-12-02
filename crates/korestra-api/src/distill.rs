@@ -681,17 +681,16 @@ impl SourceStream {
 /// Read one waiting revision: its text, with credential-looking lines
 /// withheld, ready for the model — or `None`, recorded as skipped, when
 /// nothing is left to read.
-#[allow(clippy::too_many_arguments)]
 async fn screen(
     pool: &PgPool,
     evidence: &korestra_storage::EvidenceStore,
-    tenant: Uuid,
-    project: Uuid,
+    scope: crate::ProjectScope,
     batch_chars: usize,
     report: &mut DistillReport,
     judge: &crate::relevance::Judge,
     pending: Pending,
 ) -> Result<Option<Candidate>, DistillError> {
+    let crate::ProjectScope { tenant, project } = scope;
     let Pending {
         revision_id,
         source_id,
@@ -707,14 +706,9 @@ async fn screen(
         report.skipped_no_text += 1;
         mark(
             pool,
-            tenant,
-            project,
+            scope,
             revision_id,
-            "skipped",
-            Some("no extractable text"),
-            0,
-            0,
-            None,
+            MarkOutcome::skipped("no extractable text"),
         )
         .await?;
         return Ok(None);
@@ -751,14 +745,9 @@ async fn screen(
         report.skipped_unchanged += 1;
         mark(
             pool,
-            tenant,
-            project,
+            scope,
             revision_id,
-            "skipped",
-            Some("same text as the item's previous revision, already read; the change is kept as a reference"),
-            0,
-            0,
-            None,
+            MarkOutcome::skipped("same text as the item's previous revision, already read; the change is kept as a reference"),
         )
         .await?;
         return Ok(None);
@@ -781,14 +770,9 @@ async fn screen(
         report.skipped_secret += 1;
         mark(
             pool,
-            tenant,
-            project,
+            scope,
             revision_id,
-            "skipped",
-            Some("nothing left after withholding possible credentials"),
-            0,
-            0,
-            None,
+            MarkOutcome::skipped("nothing left after withholding possible credentials"),
         )
         .await?;
         return Ok(None);
@@ -801,14 +785,9 @@ async fn screen(
         ));
         mark(
             pool,
-            tenant,
-            project,
+            scope,
             revision_id,
-            "skipped",
-            Some("secret-shaped content withheld from the model"),
-            0,
-            0,
-            None,
+            MarkOutcome::skipped("secret-shaped content withheld from the model"),
         )
         .await?;
         return Ok(None);
@@ -990,8 +969,7 @@ async fn distill_locked(
                 if let Some(c) = screen(
                     pool,
                     evidence,
-                    tenant,
-                    project,
+                    crate::ProjectScope::new(tenant, project),
                     batch_chars,
                     &mut report,
                     &judge,
@@ -1055,16 +1033,18 @@ async fn distill_locked(
                         batch.len()
                     ));
                     for c in &batch {
+                        let reason = e.to_string();
                         mark(
                             pool,
-                            tenant,
-                            project,
+                            crate::ProjectScope::new(tenant, project),
                             c.revision_id,
-                            "failed",
-                            Some(&e.to_string()),
-                            0,
-                            0,
-                            None,
+                            MarkOutcome {
+                                status: "failed",
+                                reason: Some(&reason),
+                                proposals: 0,
+                                dropped: 0,
+                                model: None,
+                            },
                         )
                         .await?;
                     }
@@ -1190,8 +1170,7 @@ async fn distill_locked(
             let per_revision = queue_statements(
                 pool,
                 model,
-                context,
-                project,
+                (context, project),
                 &mut recorded,
                 &rejected,
                 fresh,
@@ -1205,6 +1184,7 @@ async fn distill_locked(
                 .iter()
                 .map(|n| n.revision_id.clone())
                 .collect();
+            let scope = crate::ProjectScope::new(tenant, project);
             for c in &batch {
                 if crate::relevance::Judge::judges(&c.provider) {
                     let aside = set_aside.contains(&c.revision_id.to_string());
@@ -1219,16 +1199,17 @@ async fn distill_locked(
                     };
                     crate::relevance::record(
                         pool,
-                        tenant,
-                        project,
-                        c.source_id,
-                        &c.item_ref,
-                        &c.container,
-                        relevant,
-                        reason,
-                        by,
-                        c.revision_id,
-                        &judge.basis,
+                        scope,
+                        crate::relevance::VerdictInput {
+                            source: c.source_id,
+                            item_ref: &c.item_ref,
+                            container: &c.container,
+                            relevant,
+                            reason,
+                            decided_by: by,
+                            revision: c.revision_id,
+                            basis: &judge.basis,
+                        },
                     )
                     .await?;
                     if aside {
@@ -1236,14 +1217,18 @@ async fn distill_locked(
                         let reason = crate::relevance::SET_ASIDE.to_string();
                         mark(
                             pool,
-                            tenant,
-                            project,
+                            scope,
                             c.revision_id,
-                            "skipped",
-                            Some(&reason),
-                            0,
-                            0,
-                            Some((&outcome.record.model_id, &outcome.record.prompt_version)),
+                            MarkOutcome {
+                                status: "skipped",
+                                reason: Some(&reason),
+                                proposals: 0,
+                                dropped: 0,
+                                model: Some((
+                                    &outcome.record.model_id,
+                                    &outcome.record.prompt_version,
+                                )),
+                            },
                         )
                         .await?;
                         continue;
@@ -1251,14 +1236,15 @@ async fn distill_locked(
                 }
                 mark(
                     pool,
-                    tenant,
-                    project,
+                    scope,
                     c.revision_id,
-                    "done",
-                    None,
-                    per_revision.get(&c.revision_id).copied().unwrap_or(0),
-                    dropped_by_rev,
-                    Some((&outcome.record.model_id, &outcome.record.prompt_version)),
+                    MarkOutcome {
+                        status: "done",
+                        reason: None,
+                        proposals: per_revision.get(&c.revision_id).copied().unwrap_or(0),
+                        dropped: dropped_by_rev,
+                        model: Some((&outcome.record.model_id, &outcome.record.prompt_version)),
+                    },
                 )
                 .await?;
             }
@@ -1294,19 +1280,23 @@ pub(crate) enum QueueOutcome {
 
 /// Compare `fresh` statements against `recorded` and persist each non-duplicate
 /// proposal, returning per-revision counts.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn queue_statements(
     pool: &PgPool,
     model: &ModelService,
-    context: RequestContext,
-    project: Uuid,
+    (context, project): (RequestContext, Uuid),
     recorded: &mut Vec<crate::conflicts::Recorded>,
     rejected: &std::collections::BTreeSet<String>,
     fresh: Vec<crate::conflicts::Fresh>,
     report: &mut DistillReport,
 ) -> Result<BTreeMap<Uuid, i32>, DistillError> {
     Ok(queue_statements_with_outcomes(
-        pool, model, context, project, recorded, rejected, fresh, report,
+        pool,
+        model,
+        (context, project),
+        recorded,
+        rejected,
+        fresh,
+        report,
     )
     .await?
     .0)
@@ -1315,12 +1305,10 @@ pub(crate) async fn queue_statements(
 /// Same as [`queue_statements`], also returning the per-statement outcome in
 /// the same order as `fresh`. Previously rejected statements are filtered out
 /// before calling `conflicts::classify` so they never spend model calls.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn queue_statements_with_outcomes(
     pool: &PgPool,
     model: &ModelService,
-    context: RequestContext,
-    project: Uuid,
+    (context, project): (RequestContext, Uuid),
     recorded: &mut Vec<crate::conflicts::Recorded>,
     rejected: &std::collections::BTreeSet<String>,
     fresh: Vec<crate::conflicts::Fresh>,
@@ -1591,18 +1579,40 @@ async fn extract_fitting(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn mark(
-    pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
-    revision: Uuid,
-    status: &str,
-    reason: Option<&str>,
+struct MarkOutcome<'a> {
+    status: &'a str,
+    reason: Option<&'a str>,
     proposals: i32,
     dropped: i32,
-    model: Option<(&str, &str)>,
+    model: Option<(&'a str, &'a str)>,
+}
+
+impl<'a> MarkOutcome<'a> {
+    fn skipped(reason: &'a str) -> Self {
+        Self {
+            status: "skipped",
+            reason: Some(reason),
+            proposals: 0,
+            dropped: 0,
+            model: None,
+        }
+    }
+}
+
+async fn mark(
+    pool: &PgPool,
+    scope: crate::ProjectScope,
+    revision: Uuid,
+    outcome: MarkOutcome<'_>,
 ) -> Result<(), sqlx::Error> {
+    let crate::ProjectScope { tenant, project } = scope;
+    let MarkOutcome {
+        status,
+        reason,
+        proposals,
+        dropped,
+        model,
+    } = outcome;
     sqlx::query(
         r#"
         INSERT INTO revision_distillations
@@ -1940,12 +1950,7 @@ pub async fn distill_status(
     .bind(project_id)
     .fetch_one(&pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": "status_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("status_failed", e))?;
     let revisions: i64 = row.get("revisions");
     let done: i64 = row.get("done");
     let skipped: i64 = row.get("skipped");
@@ -1970,7 +1975,11 @@ pub async fn distill_status(
         },
         None => None,
     };
-    let (is_running, last) = match running().lock().unwrap().get(&project_id) {
+    let (is_running, last) = match running()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&project_id)
+    {
         Some(None) => (true, None),
         Some(Some(r)) => (false, Some(r.clone())),
         None => (false, None),

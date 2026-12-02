@@ -454,6 +454,7 @@ pub fn status() -> Router<AppState> {
             "/api/v1/maintenance/service/preview",
             post(maintenance::service_preview),
         )
+        .route("/api/v1/openapi.json", get(openapi::serve_openapi))
 }
 
 /// The caller's own connector logins: without sign-in, the installation's.

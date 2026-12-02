@@ -498,7 +498,7 @@ pub async fn list_files(
     .bind(project_id)
     .fetch_all(&pool)
     .await
-    .map_err(|e| refusal(StatusCode::INTERNAL_SERVER_ERROR, "next_files_failed", e.to_string()))?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     let files: Vec<Value> = rows
         .iter()
         .map(|row| {
@@ -546,13 +546,7 @@ pub async fn create_file(
     .bind(project_id)
     .fetch_one(&pool)
     .await
-    .map_err(|e| {
-        refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "next_files_failed",
-            e.to_string(),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     if !exists {
         return Err(refusal(
             StatusCode::NOT_FOUND,
@@ -584,13 +578,7 @@ pub async fn create_file(
     .bind(project_id)
     .fetch_one(&pool)
     .await
-    .map_err(|e| {
-        refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "next_files_failed",
-            e.to_string(),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     if waiting >= MAX_FILES {
         return Err(refusal(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -636,13 +624,7 @@ pub async fn create_file(
     .bind(now)
     .execute(&pool)
     .await
-    .map_err(|e| {
-        refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "next_files_failed",
-            e.to_string(),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     Ok((
         StatusCode::CREATED,
         Json(file_json(FileBody {
@@ -693,13 +675,7 @@ pub async fn delete_file(
     .bind(file_id)
     .fetch_optional(&pool)
     .await
-    .map_err(|e| {
-        refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "next_files_failed",
-            e.to_string(),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     let Some((run_id,)) = held else {
         return Err(refusal(
             StatusCode::NOT_FOUND,
@@ -723,13 +699,7 @@ pub async fn delete_file(
     .bind(file_id)
     .execute(&pool)
     .await
-    .map_err(|e| {
-        refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "next_files_failed",
-            e.to_string(),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     Ok(Json(json!({"removed": true})))
 }
 
@@ -758,13 +728,7 @@ pub async fn get_file(
     .bind(file_id)
     .fetch_optional(&pool)
     .await
-    .map_err(|e| {
-        refusal(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "next_files_failed",
-            e.to_string(),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("next_files_failed", e))?;
     let Some(row) = row else {
         return Err(refusal(
             StatusCode::NOT_FOUND,

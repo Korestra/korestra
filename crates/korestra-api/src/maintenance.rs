@@ -225,12 +225,10 @@ pub async fn create_backup(
     std::fs::create_dir_all(&root).map_err(|e| unavailable(&e.to_string()))?;
 
     let svc = korestra_storage::BackupService::new(url, evidence_root);
-    let manifest = svc.backup(&root).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "backup_failed", "detail": e.to_string()})),
-        )
-    })?;
+    let manifest = svc
+        .backup(&root)
+        .await
+        .map_err(|e| crate::caller::internal_error("backup_failed", e))?;
 
     let name = manifest
         .archive_path

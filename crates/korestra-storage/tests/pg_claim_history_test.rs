@@ -456,43 +456,6 @@ async fn unreviewed_alias_is_null_reviewer_and_rejected_alias_fails_fk() {
 }
 
 #[tokio::test]
-async fn identity_link_rejects_self_and_bad_relation() {
-    let (_pg, store, tenant, project, actor) = setup().await;
-
-    // entity_a == entity_b refused.
-    let result = sqlx::query(
-        "INSERT INTO reviewed_identity_links (tenant_id, project_id, id, entity_a, entity_b, relation, reviewed_by, decided_at)
-         VALUES ($1,$2,$3,$4,$4,'merged',$5,$6)",
-    )
-    .bind(*tenant.as_uuid())
-    .bind(*project.as_uuid())
-    .bind(uuid::Uuid::new_v4())
-    .bind("same-entity")
-    .bind(*actor.as_uuid())
-    .bind(ts(2026, 9, 12, 12))
-    .execute(store.pool())
-    .await;
-    assert!(result.is_err(), "self-merge must be refused");
-
-    // Invalid relation value refused.
-    let result = sqlx::query(
-        "INSERT INTO reviewed_identity_links (tenant_id, project_id, id, entity_a, entity_b, relation, reviewed_by, decided_at)
-         VALUES ($1,$2,$3,'a','b','auto_merge',$4,$5)",
-    )
-    .bind(*tenant.as_uuid())
-    .bind(*project.as_uuid())
-    .bind(uuid::Uuid::new_v4())
-    .bind(*actor.as_uuid())
-    .bind(ts(2026, 9, 12, 12))
-    .execute(store.pool())
-    .await;
-    assert!(
-        result.is_err(),
-        "non-reviewed relation vocabulary refused (only merged/split)"
-    );
-}
-
-#[tokio::test]
 async fn claim_history_check_constraints_enforce_closed_vocabularies() {
     let (_pg, store, tenant, project, actor) = setup().await;
     let claim_id = ClaimId::new();

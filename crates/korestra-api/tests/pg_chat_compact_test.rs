@@ -37,13 +37,15 @@ fn respond(prompt: &str) -> String {
 async fn ask(f: &Fixture, session: uuid::Uuid, q: &str) -> Vec<String> {
     let (m, prompts): (ModelService, _) = model(respond);
     start_turn(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session,
         q.into(),
         OPTS,
@@ -195,13 +197,15 @@ async fn nothing_is_compacted_in_an_empty_chat_or_while_a_reply_is_written() {
     let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
     let (m, _prompts) = gated_model(respond, Some(gate.clone()));
     let running = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,

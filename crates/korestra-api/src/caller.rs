@@ -68,6 +68,28 @@ impl Caller {
 
 pub type ApiError = (StatusCode, Json<serde_json::Value>);
 
+/// Build a JSON API error response with a stable error code and human detail.
+pub fn api_error(status: StatusCode, code: &str, detail: impl Into<String>) -> ApiError {
+    (
+        status,
+        Json(serde_json::json!({
+            "error": code,
+            "detail": detail.into(),
+        })),
+    )
+}
+
+/// Build an HTTP 500 JSON response without exposing raw database/OS error text
+/// to clients. The underlying error is logged server-side.
+pub fn internal_error(code: &str, err: impl std::fmt::Display) -> ApiError {
+    tracing::error!(error_code = code, error = %err, "internal server error");
+    api_error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        code,
+        "internal server error",
+    )
+}
+
 pub fn unauthorized() -> ApiError {
     (
         StatusCode::UNAUTHORIZED,

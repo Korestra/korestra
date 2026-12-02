@@ -325,7 +325,7 @@ pub async fn get_schedule(
     .await?;
     let v = view(&pool, tenant, project)
         .await
-        .map_err(|e| refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?
+        .map_err(|e| crate::caller::internal_error("internal", e))?
         .ok_or_else(|| refuse(StatusCode::NOT_FOUND, "not_found", "project not found"))?;
     Ok(Json(v))
 }
@@ -345,8 +345,7 @@ pub async fn put_schedule(
     .await?;
     let checked = validate(&req)
         .map_err(|e| refuse(StatusCode::UNPROCESSABLE_ENTITY, "invalid_schedule", e))?;
-    let internal =
-        |e: sqlx::Error| refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string());
+    let internal = |e: sqlx::Error| crate::caller::internal_error("internal", e);
     if view(&pool, tenant, project)
         .await
         .map_err(internal)?

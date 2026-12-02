@@ -79,23 +79,13 @@ pub async fn clip(
     .bind(&url_text)
     .fetch_optional(&pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "clip_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("clip_failed", e))?;
     if let Some(link) = existing {
         return Ok(Json(json!({"id": link, "url": url_text, "already": true})));
     }
     crate::web_fetch::ensure_web_source(&pool, tenant, id)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "clip_failed", "detail": e.to_string()})),
-            )
-        })?;
+        .map_err(|e| crate::caller::internal_error("clip_failed", e))?;
     let link = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO project_links (tenant_id, project_id, id, url, provider, container, kind, page_id, label, created_at)
@@ -110,10 +100,7 @@ pub async fn clip(
     .execute(&pool)
     .await
     .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "clip_failed", "detail": e.to_string()})),
-        )
+        crate::caller::internal_error("clip_failed", e)
     })?;
     Ok(Json(json!({"id": link, "url": url_text, "already": false})))
 }

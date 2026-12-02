@@ -101,25 +101,12 @@ async fn a_custom_agents_failed_step_says_so_and_shows_no_memory() {
         .unwrap();
 
     let (m, calls) = thinking_model();
-    let (session, handle) = custom_agents::start(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((
+    let (session, handle) = custom_agents::start(korestra_api::OwnedRunCtx { pool: pool.clone(), evidence: f.state.evidence.clone(), model: Some((
             m,
             "us.anthropic.claude-opus-5-5".into(),
             Some("xhigh".into()),
-        )),
-        f.ctx,
-        f.project,
-        None,
-        &row,
-        "manual",
-        None,
-        // Words of the project's approved memory: the old fallback matched them.
-        "How must API clients send the JWT token header?".into(),
-        vec![],
-        None,
-    )
+        )), live: None, context: f.ctx, project: f.project, scope: None }, korestra_api::custom_agents::AgentStart { row: &row, trigger: "manual", schedule: None, message: // Words of the project's approved memory: the old fallback matched them.
+        "How must API clients send the JWT token header?".into(), attachments: vec![], picked: None })
     .await
     .expect("the run starts");
     handle.await.unwrap();

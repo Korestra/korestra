@@ -26,10 +26,7 @@ use crate::AppState;
 pub const PREFIX: &str = "set aside";
 
 fn failed(e: sqlx::Error) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "set_aside_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("set_aside_failed", e)
 }
 
 fn ledger(state: &AppState) -> Result<PgPool, ApiError> {

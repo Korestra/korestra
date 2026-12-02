@@ -29,6 +29,17 @@ pub(crate) struct SourceFile {
     pub as_user: bool,
 }
 
+/// Parameters for handing non-text media to the model.
+pub(crate) struct MediaInput<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) kind: Option<MediaKind>,
+    pub(crate) media_type: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) from_source: bool,
+    pub(crate) note: Option<&'a str>,
+}
+
 /// A file read this turn: what came out of it, and its bytes when they are
 /// needed again (a zip's entries, media for the model).
 #[derive(Debug, Clone)]
@@ -321,15 +332,15 @@ impl Agent<'_, '_> {
                 read.media_type.clone(),
             ),
         };
-        let mut out = self.give_media(
+        let mut out = self.give_media(MediaInput {
             id,
-            &read.name,
-            media_kind(read.kind, read.scanned),
+            name: &read.name,
+            kind: media_kind(read.kind, read.scanned),
             media_type,
             bytes,
-            true,
-            read.note.as_deref(),
-        )?;
+            from_source: true,
+            note: read.note.as_deref(),
+        })?;
         self.cite_source_file(id, found, &read.name, "");
         out["of"] = json!(found.of);
         Ok(("attached for you".into(), out))
@@ -341,17 +352,16 @@ impl Agent<'_, '_> {
     /// (chat, a custom agent's run, the project agent) gives them alike.
     /// `from_source`: an image found in what was read
     /// follows the project's image switch; a file a person gave does not.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn give_media(
-        &mut self,
-        id: &str,
-        name: &str,
-        kind: Option<MediaKind>,
-        media_type: String,
-        bytes: Vec<u8>,
-        from_source: bool,
-        note: Option<&str>,
-    ) -> Result<Value, String> {
+    pub(crate) fn give_media(&mut self, input: MediaInput<'_>) -> Result<Value, String> {
+        let MediaInput {
+            id,
+            name,
+            kind,
+            media_type,
+            bytes,
+            from_source,
+            note,
+        } = input;
         let why_not = note.unwrap_or("no text could be read from it");
         let Some(kind) = kind else {
             return Err(format!("{name}: {why_not}"));

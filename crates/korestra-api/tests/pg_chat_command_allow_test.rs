@@ -61,13 +61,15 @@ async fn a_command_outside_the_projects_allow_list_never_starts() {
         *f.ctx.tenant_id.as_uuid(),
         pid,
         korestra_api::chat::start_turn(
-            pool.clone(),
-            f.state.evidence.clone(),
-            Some((m, "fake".into())),
-            None,
-            f.ctx,
-            f.project,
-            None,
+            korestra_api::OwnedRunCtx {
+                pool: pool.clone(),
+                evidence: f.state.evidence.clone(),
+                model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+                live: None,
+                context: f.ctx,
+                project: f.project,
+                scope: None,
+            },
             session.id,
             "Greet".into(),
             korestra_api::chat::TurnOptions {

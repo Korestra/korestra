@@ -195,13 +195,15 @@ async fn a_file_is_uploaded_sent_read_cited_and_deleted_with_its_chat() {
     let (m, prompts) = model(reads_the_files);
     let ids = vec![id_of(&plan), id_of(&big), id_of(&chart)];
     start_turn_files(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into(), None)),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "fake".into(), None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "What do these say?".into(),
         OPTS,
@@ -330,13 +332,15 @@ async fn a_model_that_refuses_images_is_asked_again_without_them() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let m = ModelService::new(Box::new(RefusesImages(seen.clone())), u64::MAX);
     start_turn_files(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "refusing-fake".into(), None)),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "refusing-fake".into(), None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "chart?".into(),
         OPTS,

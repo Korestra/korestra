@@ -164,13 +164,15 @@ async fn agent_run(
     let (svc, prompts) = model(keeps_echo);
     let live = FakeLive::default();
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await
@@ -531,13 +533,15 @@ async fn live_chat_approval_can_always_allow_a_specific_tool_or_whole_server() {
         *f.ctx.tenant_id.as_uuid(),
         pid,
         korestra_api::chat::start_turn(
-            pool.clone(),
-            f.state.evidence.clone(),
-            Some((m, "fake".into())),
-            None,
-            f.ctx,
-            f.project,
-            None,
+            korestra_api::OwnedRunCtx {
+                pool: pool.clone(),
+                evidence: f.state.evidence.clone(),
+                model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+                live: None,
+                context: f.ctx,
+                project: f.project,
+                scope: None,
+            },
             session.id,
             "Add a note".into(),
             korestra_api::chat::TurnOptions {
@@ -592,13 +596,15 @@ async fn live_chat_approval_can_always_allow_a_specific_tool_or_whole_server() {
         *f.ctx.tenant_id.as_uuid(),
         pid,
         korestra_api::chat::start_turn(
-            pool.clone(),
-            f.state.evidence.clone(),
-            Some((m2, "fake".into())),
-            None,
-            f.ctx,
-            f.project,
-            None,
+            korestra_api::OwnedRunCtx {
+                pool: pool.clone(),
+                evidence: f.state.evidence.clone(),
+                model: (Some((m2, "fake".into()))).map(|(m, n)| (m, n, None)),
+                live: None,
+                context: f.ctx,
+                project: f.project,
+                scope: None,
+            },
             session.id,
             "Add another note".into(),
             korestra_api::chat::TurnOptions {

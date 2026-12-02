@@ -162,8 +162,7 @@ where
         );
         give(
             pool,
-            tenant,
-            project,
+            crate::ProjectScope::new(tenant, project),
             Giver::Run(Uuid::nil()),
             "finding",
             &text,
@@ -291,12 +290,7 @@ pub async fn post_check(
     }
     let report = check_with(&pool, tenant, id, github_fetch)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "intent_failed", "detail": e})),
-            )
-        })?;
+        .map_err(|e| crate::caller::internal_error("intent_failed", e))?;
     Ok(Json(json!({
         "checked": report.checked,
         "findings": report.findings,

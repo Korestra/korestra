@@ -523,26 +523,21 @@ async fn visible_projects(
 }
 
 fn failed(e: sqlx::Error) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "usage_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("usage_failed", e)
 }
 
 fn period_failed(e: PeriodError) -> ApiError {
-    let code = match &e {
-        PeriodError::TimeZone(_) => "bad_time_zone",
-        PeriodError::Range => "bad_range",
-        PeriodError::Db(_) => "usage_failed",
-    };
-    let status = match &e {
-        PeriodError::Db(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        _ => StatusCode::BAD_REQUEST,
-    };
-    (
-        status,
-        Json(json!({"error": code, "detail": e.to_string()})),
-    )
+    match e {
+        PeriodError::Db(err) => crate::caller::internal_error("usage_failed", err),
+        PeriodError::TimeZone(_) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "bad_time_zone", "detail": e.to_string()})),
+        ),
+        PeriodError::Range => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "bad_range", "detail": e.to_string()})),
+        ),
+    }
 }
 
 /// `GET /api/v1/usage[?project=…&days=…|from=…&to=…&tz=…]` — agent runs,
@@ -599,8 +594,10 @@ pub async fn usage_report(
             .collect();
     report_for(
         pool,
-        *caller.context.tenant_id.as_uuid(),
-        *caller.context.principal_id.as_uuid(),
+        (
+            *caller.context.tenant_id.as_uuid(),
+            *caller.context.principal_id.as_uuid(),
+        ),
         &projects,
         &managed,
         project,
@@ -688,7 +685,13 @@ pub async fn report(
 ) -> Result<Value, PeriodError> {
     let all: Vec<Uuid> = projects.keys().copied().collect();
     report_for(
-        pool, tenant, principal, projects, &all, project, period, paging,
+        pool,
+        (tenant, principal),
+        projects,
+        &all,
+        project,
+        period,
+        paging,
     )
     .await
 }
@@ -758,11 +761,9 @@ macro_rules! days_grouped {
 
 /// The report: the caller's chats in `projects`; agent runs and memory
 /// rewrites in `managed` only.
-#[allow(clippy::too_many_arguments)]
 async fn report_for(
     pool: &PgPool,
-    tenant: Uuid,
-    principal: Uuid,
+    (tenant, principal): (Uuid, Uuid),
     projects: &BTreeMap<Uuid, String>,
     managed: &[Uuid],
     project: Option<Uuid>,

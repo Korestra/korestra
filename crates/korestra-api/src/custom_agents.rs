@@ -67,7 +67,7 @@ fn err(status: StatusCode, code: &str, detail: impl Into<String>) -> ApiError {
 }
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
-    err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+    crate::caller::internal_error("internal", e)
 }
 
 fn invalid(detail: impl Into<String>) -> ApiError {
@@ -1641,24 +1641,40 @@ pub struct RunBody {
     pub place: Option<Uuid>,
 }
 
+/// Arguments for launching a custom-agent run via [`start`].
+pub struct AgentStart<'a> {
+    pub row: &'a AgentRow,
+    pub trigger: &'a str,
+    pub schedule: Option<Uuid>,
+    pub message: String,
+    pub attachments: Vec<Uuid>,
+    pub picked: Option<Arc<dyn crate::exec_place::Pick>>,
+}
+
 /// Start a run: a new session bound to the agent, owned by `context`'s
 /// principal, and its first turn. Returns the session and the
 /// turn's handle.
-#[allow(clippy::too_many_arguments)]
 pub async fn start(
-    pool: PgPool,
-    evidence: Arc<korestra_storage::EvidenceStore>,
-    model: Option<(korestra_model::ModelService, String, Option<String>)>,
-    context: RequestContext,
-    project: ProjectId,
-    scope: Option<korestra_storage::policy::SourceScope>,
-    row: &AgentRow,
-    trigger: &str,
-    schedule: Option<Uuid>,
-    message: String,
-    attachments: Vec<Uuid>,
-    picked: Option<Arc<dyn crate::exec_place::Pick>>,
+    ctx: crate::OwnedRunCtx,
+    req: AgentStart<'_>,
 ) -> Result<(SessionSummary, tokio::task::JoinHandle<()>), crate::chat::ChatError> {
+    let crate::OwnedRunCtx {
+        pool,
+        evidence,
+        model,
+        live,
+        context,
+        project,
+        scope,
+    } = ctx;
+    let AgentStart {
+        row,
+        trigger,
+        schedule,
+        message,
+        attachments,
+        picked,
+    } = req;
     let store = ChatStore::new(pool.clone());
     let title = if message.trim().is_empty() {
         row.name.clone()
@@ -1668,26 +1684,35 @@ pub async fn start(
     let mut session = store
         .create_agent_session(context, project, row.id, trigger, schedule, &title)
         .await?;
+    let live = match live {
+        Some(l) => Some(l),
+        None => Some(
+            Arc::new(crate::live::LiveConnectors::fresh(context.tenant_id).await)
+                as Arc<dyn crate::live::LiveSources>,
+        ),
+    };
     let started = crate::chat::start_turn_as(
-        pool.clone(),
-        evidence,
-        model,
-        Some(Arc::new(
-            crate::live::LiveConnectors::fresh(context.tenant_id).await,
-        )),
-        context,
-        None,
-        project,
-        scope,
-        session.id,
-        message,
-        crate::chat::TurnOptions {
-            include_sources: true,
-            include_pending: false,
+        crate::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence,
+            model,
+            live,
+            context,
+            project,
+            scope,
         },
-        attachments,
-        None,
-        picked,
+        crate::chat::TurnLaunch {
+            session: session.id,
+            message,
+            options: crate::chat::TurnOptions {
+                include_sources: true,
+                include_pending: false,
+            },
+            owner: None,
+            attachments,
+            media: None,
+            picked,
+        },
     )
     .await;
     match started {
@@ -1788,18 +1813,23 @@ pub async fn start_run(
     let scope = state.source_scope(&caller, project).await?;
     let message = body.message;
     let (session, _) = start(
-        pool,
-        state.evidence.clone(),
-        model,
-        caller.context,
-        project,
-        scope,
-        &row,
-        "manual",
-        None,
-        message,
-        body.attachments,
-        picked,
+        crate::OwnedRunCtx {
+            pool,
+            evidence: state.evidence.clone(),
+            model,
+            live: None,
+            context: caller.context,
+            project,
+            scope,
+        },
+        AgentStart {
+            row: &row,
+            trigger: "manual",
+            schedule: None,
+            message,
+            attachments: body.attachments,
+            picked,
+        },
     )
     .await
     .map_err(crate::chat::failed)?;
@@ -2317,18 +2347,23 @@ pub async fn run_schedule(
         None
     };
     let (session, handle) = match start(
-        pool.clone(),
-        evidence,
-        model,
-        context,
-        project,
-        scope,
-        &row,
-        "schedule",
-        Some(s.id),
-        s.message.clone(),
-        vec![],
-        None,
+        crate::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence,
+            model,
+            live: None,
+            context,
+            project,
+            scope,
+        },
+        AgentStart {
+            row: &row,
+            trigger: "schedule",
+            schedule: Some(s.id),
+            message: s.message.clone(),
+            attachments: vec![],
+            picked: None,
+        },
     )
     .await
     {

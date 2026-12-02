@@ -67,13 +67,15 @@ async fn ask(
 ) -> Vec<String> {
     let (m, prompts): (ModelService, _) = model(respond);
     start_turn(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session,
         q.into(),
         OPTS,

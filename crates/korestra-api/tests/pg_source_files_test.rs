@@ -111,13 +111,15 @@ async fn run_turn(
     let (tenant, project) = (*f.ctx.tenant_id.as_uuid(), *f.project.as_uuid());
     korestra_api::settings::in_local_project(&f.pg.pool, tenant, project, async {
         let handle = korestra_api::chat::start_turn_files(
-            f.pg.pool.clone(),
-            f.state.evidence.clone(),
-            Some((m, "fake".into(), None)),
-            Some(live),
-            f.ctx,
-            f.project,
-            None,
+            korestra_api::OwnedRunCtx {
+                pool: f.pg.pool.clone(),
+                evidence: f.state.evidence.clone(),
+                model: Some((m, "fake".into(), None)),
+                live: Some(live),
+                context: f.ctx,
+                project: f.project,
+                scope: None,
+            },
             session.id,
             "How is the kiln restarted, and when do refunds settle?".into(),
             korestra_api::chat::TurnOptions {
@@ -267,13 +269,15 @@ async fn the_project_agent_reads_a_file_and_keeps_it() {
     let live = FakeLive::default();
     let (svc, prompts) = model(agent_keeps_a_file);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,
@@ -346,13 +350,15 @@ async fn a_video_in_a_source_reaches_any_model_that_takes_it_in_every_kind_of_tu
         .unwrap();
     let (m, prompts) = model(watches_the_demo);
     let handle = korestra_api::chat::start_turn_files(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into(), None)),
-        Some(Arc::new(FakeLive::default())),
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "fake".into(), None)),
+            live: Some(Arc::new(FakeLive::default())),
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session.id,
         "What does the PAY-7 demo show?".into(),
         korestra_api::chat::TurnOptions {
@@ -395,13 +401,15 @@ async fn a_video_in_a_source_reaches_any_model_that_takes_it_in_every_kind_of_tu
     let live = FakeLive::default();
     let (svc, prompts) = model(agent_watches_the_demo);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "korestra-test-watcher",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "korestra-test-watcher",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "schedule",
             instruction: None,

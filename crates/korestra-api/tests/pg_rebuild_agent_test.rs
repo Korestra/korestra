@@ -157,13 +157,15 @@ async fn rebuild_withdraws_memory_clears_the_references_and_runs_the_agent_afres
     let (svc, prompts) = model(rebuilder);
     let live = FakeLive::default();
     let report = korestra_api::rebuild::rebuild_memory(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         opts(),
     )
     .await
@@ -244,13 +246,15 @@ async fn nothing_is_withdrawn_while_a_run_holds_the_project() {
         .unwrap();
     let (svc, _) = model(rebuilder);
     let refused = korestra_api::rebuild::rebuild_memory(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project,
+        },
         opts(),
     )
     .await;

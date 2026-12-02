@@ -127,13 +127,15 @@ async fn links_and_watched_places_show_their_last_read_error_or_never_read() {
     };
     let (svc, _) = model(reader);
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,
@@ -253,13 +255,15 @@ async fn a_failed_search_is_its_only_links_error_or_listed_as_not_tied_to_a_plac
     };
     let (svc, _) = model(searcher);
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await
@@ -307,13 +311,15 @@ async fn a_failed_search_is_its_only_links_error_or_listed_as_not_tied_to_a_plac
     };
     let (svc, _) = model(searcher);
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await
@@ -347,13 +353,15 @@ async fn a_jira_search_link_is_read_when_its_issues_are() {
     let live = FakeLive::default();
     let (svc, _) = model(issue_reader);
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await
@@ -390,13 +398,15 @@ async fn a_search_that_worked_inside_the_only_link_reads_it() {
     let live = FakeLive::default();
     let (svc, _) = model(jira_searcher);
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await

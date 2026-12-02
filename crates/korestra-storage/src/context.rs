@@ -321,11 +321,11 @@ impl ContextCompiler {
                 "Task goal met without violating any listed critical constraint.".into(),
             ],
             critical_constraints: critical,
-            architecture_interfaces: filled.remove("architecture_interfaces").unwrap(),
-            decisions_why: filled.remove("decisions_why").unwrap(),
-            commands_and_tests: filled.remove("commands_and_tests").unwrap(),
-            relevant_history: filled.remove("relevant_history").unwrap(),
-            risks: filled.remove("risks").unwrap(),
+            architecture_interfaces: filled.remove("architecture_interfaces").unwrap_or_default(),
+            decisions_why: filled.remove("decisions_why").unwrap_or_default(),
+            commands_and_tests: filled.remove("commands_and_tests").unwrap_or_default(),
+            relevant_history: filled.remove("relevant_history").unwrap_or_default(),
+            risks: filled.remove("risks").unwrap_or_default(),
             sources: vec![format!(
                 "checkout {}:{}",
                 self.repo.branch, self.repo.commit

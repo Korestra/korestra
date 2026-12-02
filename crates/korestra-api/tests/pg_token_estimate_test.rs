@@ -75,13 +75,15 @@ async fn one_turn_records_the_estimate_beside_the_providers_count() {
         u64::MAX,
     );
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((model, "counting".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((model, "counting".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are JWT tokens sent?".into(),
         TurnOptions {

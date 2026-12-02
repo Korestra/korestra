@@ -2,6 +2,8 @@
 //! HTTP transport (axum): secure local launcher pieces — install
 //! identity, loopback/Host/Origin/CSRF guards, one-use bootstrap nonce.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 use axum::response::IntoResponse;
 use axum::{
     extract::State,
@@ -86,11 +88,15 @@ pub mod next_files;
 pub mod notify;
 pub mod objects;
 pub mod open_loops;
+pub mod openapi;
 pub mod osintegration;
 pub mod own_words;
 pub mod parts;
 pub mod personal_talk;
 pub mod pipeline;
+pub mod run_ctx;
+
+pub use run_ctx::{ActorScope, OwnedRunCtx, ProjectScope, RunCtx};
 pub mod platform;
 pub mod price_book;
 pub mod project_agent;

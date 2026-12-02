@@ -83,18 +83,23 @@ async fn a_command_shows_the_file_it_wrote() {
         .unwrap();
     let (m, prompts) = model(takes_a_screenshot);
     let (_, handle) = custom_agents::start(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into(), None)),
-        f.ctx,
-        f.project,
-        None,
-        &row,
-        "manual",
-        None,
-        "Take a screenshot".into(),
-        vec![],
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "fake".into(), None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
+        korestra_api::custom_agents::AgentStart {
+            row: &row,
+            trigger: "manual",
+            schedule: None,
+            message: "Take a screenshot".into(),
+            attachments: vec![],
+            picked: None,
+        },
     )
     .await
     .expect("the run starts");

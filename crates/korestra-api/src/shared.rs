@@ -325,10 +325,7 @@ pub fn bad_request(detail: &str) -> ApiError {
 }
 
 pub fn storage_error(e: impl std::fmt::Display) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error": "storage", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("storage", e)
 }
 
 /// The authentication and administration routes. Composed into the shared

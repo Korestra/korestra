@@ -368,13 +368,6 @@ impl ProjectLifecycleService {
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
-        projections_dropped +=
-            sqlx::query("DELETE FROM evidence_fts WHERE tenant_id = $1 AND project_id = $2")
-                .bind(*tenant.as_uuid())
-                .bind(*project.as_uuid())
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
         // The reference index holds collected text too;
         // a deleted project's must
         // not be searchable. Its state rows go with it, so a restore

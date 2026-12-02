@@ -175,16 +175,17 @@ async fn the_owner_puts_a_set_aside_item_back_or_keeps_it_excluded() {
     // A later model verdict does not override the owner's.
     korestra_api::relevance::record(
         &w.pg.pool,
-        *w.tenant.as_uuid(),
-        w.project,
-        w.source.unwrap(),
-        &a,
-        "eng",
-        false,
-        "not about this project: still marketing",
-        "model",
-        rev_a,
-        "x",
+        korestra_api::ProjectScope::new(*w.tenant.as_uuid(), w.project),
+        korestra_api::relevance::VerdictInput {
+            source: w.source.unwrap(),
+            item_ref: &a,
+            container: "eng",
+            relevant: false,
+            reason: "not about this project: still marketing",
+            decided_by: "model",
+            revision: rev_a,
+            basis: "x",
+        },
     )
     .await
     .unwrap();

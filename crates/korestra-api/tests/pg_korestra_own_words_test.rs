@@ -115,13 +115,15 @@ async fn chat_writes(f: &Fixture) {
         .unwrap();
     let (m, _) = model(writer);
     start_turn(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How do clients send tokens? Also write release notes.".into(),
         TurnOptions {
@@ -215,13 +217,15 @@ async fn korestra_words_pasted_into_a_source_wait_for_review_and_a_persons_edit_
     let live = FakeLive::default();
     let (svc, prompts) = model(reader);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,
@@ -438,11 +442,11 @@ async fn words_korestra_repeated_from_a_source_never_count_as_its_own() {
     let project = *f.project.as_uuid();
     let now = chrono::Utc::now();
     let pool = &f.pg.pool;
+    let scope = korestra_api::ProjectScope::new(tenant, project);
     // A reply that read the ticket and repeated it.
     korestra_api::own_words::record(
         pool,
-        tenant,
-        project,
+        scope,
         Kind::ChatReply,
         json!({}),
         now,
@@ -457,8 +461,7 @@ async fn words_korestra_repeated_from_a_source_never_count_as_its_own() {
     // front of the model.
     korestra_api::own_words::record(
         pool,
-        tenant,
-        project,
+        scope,
         Kind::ChatFile,
         json!({}),
         now,
@@ -493,8 +496,7 @@ async fn words_korestra_repeated_from_a_source_never_count_as_its_own() {
         .unwrap();
     korestra_api::own_words::record(
         pool,
-        tenant,
-        project,
+        scope,
         Kind::MemoryDocument,
         json!({}),
         now,
@@ -521,8 +523,7 @@ async fn words_korestra_repeated_from_a_source_never_count_as_its_own() {
     // What Korestra composed itself is still recognised.
     korestra_api::own_words::record(
         pool,
-        tenant,
-        project,
+        scope,
         Kind::ChatReply,
         json!({}),
         now,
@@ -574,13 +575,15 @@ async fn a_read_marks_only_the_passage_that_matches() {
     let live = FakeLive::default();
     let (svc, prompts) = model(reads_the_mixed_ticket);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,

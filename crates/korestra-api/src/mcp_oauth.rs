@@ -187,6 +187,15 @@ fn oauth_error(status: StatusCode, code: &str, description: impl Into<String>) -
         .into_response()
 }
 
+fn oauth_internal_error(e: impl std::fmt::Display) -> Response {
+    tracing::error!(error = %e, "mcp oauth internal error");
+    oauth_error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "server_error",
+        "internal server error",
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Database helpers (clients, codes, tokens, validation)
 // ---------------------------------------------------------------------------
@@ -251,18 +260,25 @@ struct IssuedCode {
     code: String,
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn issue_auth_code(
-    pool: &PgPool,
-    client_id: &str,
-    redirect_uri: &str,
-    code_challenge: &str,
-    scope: &str,
-    resource: Option<&str>,
-    mode: &str,
+struct TokenOwner<'a> {
+    mode: &'a str,
     account_id: Option<Uuid>,
     org_id: Uuid,
     principal_id: Option<Uuid>,
+}
+
+struct AuthCodeGrant<'a> {
+    client_id: &'a str,
+    redirect_uri: &'a str,
+    code_challenge: &'a str,
+    scope: &'a str,
+    resource: Option<&'a str>,
+}
+
+async fn issue_auth_code(
+    pool: &PgPool,
+    grant: AuthCodeGrant<'_>,
+    owner: TokenOwner<'_>,
 ) -> Result<IssuedCode, sqlx::Error> {
     let code = random_token(AUTH_CODE_PREFIX);
     let expires_at = Utc::now() + Duration::seconds(CODE_TTL_SECONDS);
@@ -273,15 +289,15 @@ async fn issue_auth_code(
          VALUES ($1, $2, $3, $4, 'S256', $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(sha256_hex(&code))
-    .bind(client_id)
-    .bind(redirect_uri)
-    .bind(code_challenge)
-    .bind(scope)
-    .bind(resource)
-    .bind(mode)
-    .bind(account_id)
-    .bind(org_id)
-    .bind(principal_id)
+    .bind(grant.client_id)
+    .bind(grant.redirect_uri)
+    .bind(grant.code_challenge)
+    .bind(grant.scope)
+    .bind(grant.resource)
+    .bind(owner.mode)
+    .bind(owner.account_id)
+    .bind(owner.org_id)
+    .bind(owner.principal_id)
     .bind(expires_at)
     .execute(pool)
     .await?;
@@ -297,17 +313,19 @@ struct IssuedTokens {
     scope: String,
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn insert_token_pair(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     family_id: Uuid,
     client_id: &str,
     scope: &str,
-    mode: &str,
-    account_id: Option<Uuid>,
-    org_id: Uuid,
-    principal_id: Option<Uuid>,
+    owner: TokenOwner<'_>,
 ) -> Result<IssuedTokens, sqlx::Error> {
+    let TokenOwner {
+        mode,
+        account_id,
+        org_id,
+        principal_id,
+    } = owner;
     let access_token = random_token(ACCESS_TOKEN_PREFIX);
     let refresh_token = random_token(REFRESH_TOKEN_PREFIX);
     let now = Utc::now();
@@ -536,11 +554,7 @@ async fn register_client_impl(pool: &PgPool, body: RegisterRequest) -> Response 
     .execute(pool)
     .await
     {
-        return oauth_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            e.to_string(),
-        );
+        return oauth_internal_error(e);
     }
 
     (
@@ -638,13 +652,7 @@ async fn exchange_auth_code(pool: &PgPool, expected_mode: &str, p: &TokenParams)
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(e) => {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e.to_string(),
-            )
-        }
+        Err(e) => return oauth_internal_error(e),
     };
 
     let code_hash = sha256_hex(&p.code);
@@ -667,13 +675,7 @@ async fn exchange_auth_code(pool: &PgPool, expected_mode: &str, p: &TokenParams)
                 "authorization code is unknown",
             )
         }
-        Err(e) => {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e.to_string(),
-            )
-        }
+        Err(e) => return oauth_internal_error(e),
     };
 
     let used_at: Option<DateTime<Utc>> = row.get("used_at");
@@ -711,11 +713,7 @@ async fn exchange_auth_code(pool: &PgPool, expected_mode: &str, p: &TokenParams)
         .execute(&mut *tx)
         .await
     {
-        return oauth_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            e.to_string(),
-        );
+        return oauth_internal_error(e);
     }
 
     let family_id = Uuid::new_v4();
@@ -724,29 +722,21 @@ async fn exchange_auth_code(pool: &PgPool, expected_mode: &str, p: &TokenParams)
         family_id,
         &stored_client,
         &scope,
-        &mode,
-        account_id,
-        org_id,
-        principal_id,
+        TokenOwner {
+            mode: &mode,
+            account_id,
+            org_id,
+            principal_id,
+        },
     )
     .await
     {
         Ok(t) => t,
-        Err(e) => {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e.to_string(),
-            )
-        }
+        Err(e) => return oauth_internal_error(e),
     };
 
     if let Err(e) = tx.commit().await {
-        return oauth_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            e.to_string(),
-        );
+        return oauth_internal_error(e);
     }
 
     (
@@ -771,13 +761,7 @@ async fn rotate_refresh_token(pool: &PgPool, expected_mode: &str, p: &TokenParam
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
-        Err(e) => {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e.to_string(),
-            )
-        }
+        Err(e) => return oauth_internal_error(e),
     };
 
     let hash = sha256_hex(&p.refresh_token);
@@ -800,13 +784,7 @@ async fn rotate_refresh_token(pool: &PgPool, expected_mode: &str, p: &TokenParam
                 "refresh token is unknown",
             )
         }
-        Err(e) => {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e.to_string(),
-            )
-        }
+        Err(e) => return oauth_internal_error(e),
     };
 
     let id: Uuid = row.get("id");
@@ -885,11 +863,7 @@ async fn rotate_refresh_token(pool: &PgPool, expected_mode: &str, p: &TokenParam
         .execute(&mut *tx)
         .await
     {
-        return oauth_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            e.to_string(),
-        );
+        return oauth_internal_error(e);
     }
 
     let issued = match insert_token_pair(
@@ -897,29 +871,21 @@ async fn rotate_refresh_token(pool: &PgPool, expected_mode: &str, p: &TokenParam
         family_id,
         &stored_client,
         &scope,
-        &mode,
-        account_id,
-        org_id,
-        principal_id,
+        TokenOwner {
+            mode: &mode,
+            account_id,
+            org_id,
+            principal_id,
+        },
     )
     .await
     {
         Ok(t) => t,
-        Err(e) => {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                e.to_string(),
-            )
-        }
+        Err(e) => return oauth_internal_error(e),
     };
 
     if let Err(e) = tx.commit().await {
-        return oauth_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "server_error",
-            e.to_string(),
-        );
+        return oauth_internal_error(e);
     }
 
     (
@@ -1039,7 +1005,13 @@ async fn validate_authorize_request(
     }
     let client = load_client(pool, q.client_id.trim())
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| {
+            tracing::error!(error = %e, "mcp oauth load client failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal server error".into(),
+            )
+        })?
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "unknown client_id".into()))?;
 
     validate_redirect_uri(&q.redirect_uri).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -1362,20 +1334,27 @@ async fn shared_authorize_post(
         .unwrap_or("mcp");
     let issued = match issue_auth_code(
         p.store.pool(),
-        &client.client_id,
-        &q.redirect_uri,
-        &q.code_challenge,
-        scope,
-        q.resource.as_deref(),
-        "shared",
-        Some(account_id),
-        org_id,
-        None,
+        AuthCodeGrant {
+            client_id: &client.client_id,
+            redirect_uri: &q.redirect_uri,
+            code_challenge: &q.code_challenge,
+            scope,
+            resource: q.resource.as_deref(),
+        },
+        TokenOwner {
+            mode: "shared",
+            account_id: Some(account_id),
+            org_id,
+            principal_id: None,
+        },
     )
     .await
     {
         Ok(c) => c,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "mcp oauth issue code failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "internal server error").into_response();
+        }
     };
 
     let mut resp = redirect_with_params(
@@ -1572,20 +1551,27 @@ async fn local_authorize_post(
         .unwrap_or("mcp");
     let issued = match issue_auth_code(
         pool,
-        &client.client_id,
-        &q.redirect_uri,
-        &q.code_challenge,
-        scope,
-        q.resource.as_deref(),
-        "local",
-        None,
-        *state.local_context.tenant_id.as_uuid(),
-        Some(*state.local_context.principal_id.as_uuid()),
+        AuthCodeGrant {
+            client_id: &client.client_id,
+            redirect_uri: &q.redirect_uri,
+            code_challenge: &q.code_challenge,
+            scope,
+            resource: q.resource.as_deref(),
+        },
+        TokenOwner {
+            mode: "local",
+            account_id: None,
+            org_id: *state.local_context.tenant_id.as_uuid(),
+            principal_id: Some(*state.local_context.principal_id.as_uuid()),
+        },
     )
     .await
     {
         Ok(c) => c,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "mcp oauth issue code failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "internal server error").into_response();
+        }
     };
 
     redirect_with_params(

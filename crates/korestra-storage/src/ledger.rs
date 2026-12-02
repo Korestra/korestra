@@ -348,14 +348,22 @@ pub async fn apply_migrations(pool: &PgPool, dir: &Path) -> Result<Vec<u32>, Led
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if valid_migration_name(&name) {
-            let num: u32 = name[1..name.find("__").unwrap()].parse().unwrap();
-            let desc = name[name.find("__").unwrap() + 2..name.len() - 4].to_string();
-            files_by_version.insert(num, (desc, entry.path()));
+            if let Some(sep) = name.find("__") {
+                let num: u32 = name[1..sep]
+                    .parse()
+                    .map_err(|e| LedgerError::Migration(format!("bad version in {name}: {e}")))?;
+                let desc = name[sep + 2..name.len() - 4].to_string();
+                files_by_version.insert(num, (desc, entry.path()));
+            }
         }
     }
     let mut files = Vec::new();
     for version in audited {
-        let (description, path) = files_by_version.get(&version).unwrap();
+        let Some((description, path)) = files_by_version.get(&version) else {
+            return Err(LedgerError::Migration(format!(
+                "missing migration file for version {version}"
+            )));
+        };
         let sql =
             std::fs::read_to_string(path).map_err(|e| LedgerError::Migration(e.to_string()))?;
         files.push((version, description.clone(), sql));
@@ -525,19 +533,19 @@ impl PgLedgerStore {
             .await?;
 
         let Some(row) = row else { return Ok(None) };
-        let slug_str: String = row.try_get("slug").unwrap();
+        let slug_str: String = row.try_get("slug")?;
         let slug = Slug::parse(&slug_str).map_err(|e| LedgerError::Database(e.to_string()))?;
-        let pol: i32 = row.try_get("policy_version").unwrap();
+        let pol: i32 = row.try_get("policy_version")?;
 
         Ok(Some(Tenant {
-            id: TenantId::from_uuid(row.try_get("id").unwrap()),
-            name: row.try_get("name").unwrap(),
+            id: TenantId::from_uuid(row.try_get("id")?),
+            name: row.try_get("name")?,
             slug,
-            mode: row.try_get("mode").unwrap(),
-            region: row.try_get("region").unwrap(),
+            mode: row.try_get("mode")?,
+            region: row.try_get("region")?,
             policy_version: pol as u32,
-            created_at: row.try_get("created_at").unwrap(),
-            updated_at: row.try_get("updated_at").unwrap(),
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
         }))
     }
 
@@ -574,13 +582,13 @@ impl PgLedgerStore {
 
         let Some(row) = row else { return Ok(None) };
         Ok(Some(Principal {
-            tenant_id: TenantId::from_uuid(row.try_get("tenant_id").unwrap()),
-            id: PrincipalId::from_uuid(row.try_get("id").unwrap()),
-            identity_ref: row.try_get("identity_ref").unwrap(),
-            role: row.try_get("role").unwrap(),
-            status: row.try_get("status").unwrap(),
-            created_at: row.try_get("created_at").unwrap(),
-            updated_at: row.try_get("updated_at").unwrap(),
+            tenant_id: TenantId::from_uuid(row.try_get("tenant_id")?),
+            id: PrincipalId::from_uuid(row.try_get("id")?),
+            identity_ref: row.try_get("identity_ref")?,
+            role: row.try_get("role")?,
+            status: row.try_get("status")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
         }))
     }
 
@@ -629,16 +637,16 @@ impl PgLedgerStore {
 
         let Some(row) = row else { return Ok(None) };
         Ok(Some(Source {
-            tenant_id: TenantId::from_uuid(row.try_get("tenant_id").unwrap()),
-            project_id: ProjectId::from_uuid(row.try_get("project_id").unwrap()),
-            id: SourceId::from_uuid(row.try_get("id").unwrap()),
-            provider: row.try_get("provider").unwrap(),
-            name: row.try_get("name").unwrap(),
-            account: row.try_get("account").unwrap(),
-            credential_ref: row.try_get("credential_ref").unwrap(),
-            config: row.try_get("config").unwrap(),
-            created_at: row.try_get("created_at").unwrap(),
-            updated_at: row.try_get("updated_at").unwrap(),
+            tenant_id: TenantId::from_uuid(row.try_get("tenant_id")?),
+            project_id: ProjectId::from_uuid(row.try_get("project_id")?),
+            id: SourceId::from_uuid(row.try_get("id")?),
+            provider: row.try_get("provider")?,
+            name: row.try_get("name")?,
+            account: row.try_get("account")?,
+            credential_ref: row.try_get("credential_ref")?,
+            config: row.try_get("config")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
         }))
     }
 
@@ -715,21 +723,21 @@ impl PgLedgerStore {
         .await?;
 
         let Some(row) = row else { return Ok(None) };
-        let parent_u: Option<Uuid> = row.try_get("parent_revision_id").unwrap();
+        let parent_u: Option<Uuid> = row.try_get("parent_revision_id")?;
         Ok(Some(SourceRevision {
-            tenant_id: TenantId::from_uuid(row.try_get("tenant_id").unwrap()),
-            project_id: ProjectId::from_uuid(row.try_get("project_id").unwrap()),
-            source_id: SourceId::from_uuid(row.try_get("source_id").unwrap()),
-            id: RevisionId::from_uuid(row.try_get("id").unwrap()),
-            native_version: row.try_get("native_version").unwrap(),
-            item_ref: row.try_get("item_ref").unwrap(),
-            content_hash: row.try_get("content_hash").unwrap(),
-            event_timestamp: row.try_get("event_timestamp").unwrap(),
-            observed_timestamp: row.try_get("observed_timestamp").unwrap(),
+            tenant_id: TenantId::from_uuid(row.try_get("tenant_id")?),
+            project_id: ProjectId::from_uuid(row.try_get("project_id")?),
+            source_id: SourceId::from_uuid(row.try_get("source_id")?),
+            id: RevisionId::from_uuid(row.try_get("id")?),
+            native_version: row.try_get("native_version")?,
+            item_ref: row.try_get("item_ref")?,
+            content_hash: row.try_get("content_hash")?,
+            event_timestamp: row.try_get("event_timestamp")?,
+            observed_timestamp: row.try_get("observed_timestamp")?,
             parent_revision_id: parent_u.map(RevisionId::from_uuid),
-            object_ref: row.try_get("object_ref").unwrap(),
-            metadata: row.try_get("metadata").unwrap(),
-            created_at: row.try_get("created_at").unwrap(),
+            object_ref: row.try_get("object_ref")?,
+            metadata: row.try_get("metadata")?,
+            created_at: row.try_get("created_at")?,
         }))
     }
 
@@ -790,24 +798,24 @@ impl PgLedgerStore {
         .await?;
 
         let Some(row) = row else { return Ok(None) };
-        let ver: i32 = row.try_get("claim_version").unwrap();
+        let ver: i32 = row.try_get("claim_version")?;
         Ok(Some(Claim {
-            tenant_id: TenantId::from_uuid(row.try_get("tenant_id").unwrap()),
-            project_id: ProjectId::from_uuid(row.try_get("project_id").unwrap()),
-            id: ClaimId::from_uuid(row.try_get("id").unwrap()),
+            tenant_id: TenantId::from_uuid(row.try_get("tenant_id")?),
+            project_id: ProjectId::from_uuid(row.try_get("project_id")?),
+            id: ClaimId::from_uuid(row.try_get("id")?),
             claim_version: ver as u32,
-            subject: row.try_get("subject").unwrap(),
-            predicate: row.try_get("predicate").unwrap(),
-            object_value: row.try_get("object_value").unwrap(),
-            kind: row.try_get("kind").unwrap(),
-            modality: row.try_get("modality").unwrap(),
-            scope: row.try_get("scope").unwrap(),
-            status: row.try_get("status").unwrap(),
-            effective_from: row.try_get("effective_from").unwrap(),
-            effective_to: row.try_get("effective_to").unwrap(),
-            recorded_at: row.try_get("recorded_at").unwrap(),
-            created_at: row.try_get("created_at").unwrap(),
-            updated_at: row.try_get("updated_at").unwrap(),
+            subject: row.try_get("subject")?,
+            predicate: row.try_get("predicate")?,
+            object_value: row.try_get("object_value")?,
+            kind: row.try_get("kind")?,
+            modality: row.try_get("modality")?,
+            scope: row.try_get("scope")?,
+            status: row.try_get("status")?,
+            effective_from: row.try_get("effective_from")?,
+            effective_to: row.try_get("effective_to")?,
+            recorded_at: row.try_get("recorded_at")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
         }))
     }
 
@@ -876,18 +884,18 @@ impl PgLedgerStore {
         .await?;
 
         let Some(row) = row else { return Ok(None) };
-        let ver: i32 = row.try_get("proposal_version").unwrap();
+        let ver: i32 = row.try_get("proposal_version")?;
         Ok(Some(Proposal {
-            tenant_id: TenantId::from_uuid(row.try_get("tenant_id").unwrap()),
-            project_id: ProjectId::from_uuid(row.try_get("project_id").unwrap()),
-            id: ProposalId::from_uuid(row.try_get("id").unwrap()),
+            tenant_id: TenantId::from_uuid(row.try_get("tenant_id")?),
+            project_id: ProjectId::from_uuid(row.try_get("project_id")?),
+            id: ProposalId::from_uuid(row.try_get("id")?),
             proposal_version: ver as u32,
-            title: row.try_get("title").unwrap(),
-            description: row.try_get("description").unwrap(),
-            status: row.try_get("status").unwrap(),
-            owner_id: PrincipalId::from_uuid(row.try_get("owner_id").unwrap()),
-            created_at: row.try_get("created_at").unwrap(),
-            updated_at: row.try_get("updated_at").unwrap(),
+            title: row.try_get("title")?,
+            description: row.try_get("description")?,
+            status: row.try_get("status")?,
+            owner_id: PrincipalId::from_uuid(row.try_get("owner_id")?),
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
         }))
     }
 
@@ -966,7 +974,7 @@ impl PgLedgerStore {
             ));
         };
 
-        let current_version: i32 = row.try_get("proposal_version").unwrap();
+        let current_version: i32 = row.try_get("proposal_version")?;
         if current_version as u32 != decision.proposal_version {
             return Err(LedgerError::StaleProposalVersion {
                 expected: decision.proposal_version,

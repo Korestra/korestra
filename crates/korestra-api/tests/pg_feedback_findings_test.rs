@@ -248,13 +248,15 @@ fn options(notifier: bool) -> RunOptions {
 async fn run(f: &Fixture, svc: &korestra_model::ModelService, opts: RunOptions) -> AgentRunReport {
     let live = FakeLive::default();
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         opts,
     )
     .await
@@ -476,10 +478,10 @@ async fn chat_gives_feedback_in_local_mode_and_not_in_a_shared_organization() {
 async fn agent_and_chat_can_list_and_resolve_open_feedback() {
     let f = fixture().await;
     // Seed two open feedback rows: one finding and one access need.
+    let scope = korestra_api::ProjectScope::new(*f.ctx.tenant_id.as_uuid(), *f.project.as_uuid());
     let (finding_id, _) = korestra_api::agent_feedback::give(
         &f.pg.pool,
-        *f.ctx.tenant_id.as_uuid(),
-        *f.project.as_uuid(),
+        scope,
         korestra_api::agent_feedback::Giver::Run(Uuid::new_v4()),
         "finding",
         "PR #7 routes bulk enquiries to the regional desk.",
@@ -490,8 +492,7 @@ async fn agent_and_chat_can_list_and_resolve_open_feedback() {
     .unwrap();
     let (access_id, _) = korestra_api::agent_feedback::give(
         &f.pg.pool,
-        *f.ctx.tenant_id.as_uuid(),
-        *f.project.as_uuid(),
+        scope,
         korestra_api::agent_feedback::Giver::Run(Uuid::new_v4()),
         "access",
         "Need read access to acme/billing.",

@@ -276,13 +276,15 @@ async fn the_scheduled_agent_looks_at_uploaded_pictures_and_videos() {
         .unwrap();
     let (svc, prompts) = model(looks_at_uploads);
     let report = korestra_api::project_agent::run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "korestra-test-watcher",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "korestra-test-watcher",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         korestra_api::project_agent::RunOptions {
             trigger: "schedule",
             instruction: None,

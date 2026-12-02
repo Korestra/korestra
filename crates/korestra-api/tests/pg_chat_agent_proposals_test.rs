@@ -94,13 +94,15 @@ async fn ask(f: &Fixture, question: &str) -> (Uuid, Value) {
         .unwrap();
     let (m, _) = model(respond);
     korestra_api::chat::start_turn(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         chat.id,
         question.into(),
         korestra_api::chat::TurnOptions {
@@ -300,13 +302,15 @@ async fn list_agents_shows_no_value() {
         .await
         .unwrap();
     korestra_api::chat::start_turn(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         chat.id,
         "Point the deploy checker at production instead".into(),
         korestra_api::chat::TurnOptions {

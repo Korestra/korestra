@@ -14,7 +14,7 @@
 //! - a manifest naming the schema version, the covered tables and the
 //!   checksums used to detect a truncated or corrupted copy.
 //!
-//! Rebuildable projections (`claim_fts`, `evidence_fts`, vectors) are inside
+//! Rebuildable projections (`claim_fts`, vectors) are inside
 //! the SQL dump because they live in the same database, but they are not the
 //! reason the archive is trustworthy — SQL stays canonical and they can be
 //! re-derived.
@@ -68,7 +68,6 @@ pub(crate) const REQUIRED_TABLES: &[&str] = &[
     "claim_tombstones",
     "source_event_inbox",
     "review_routing",
-    "export_previews",
     // Current core product tables (chat, custom agents, memory, RAG, MCP OAuth).
     "chat_sessions",
     "chat_messages",
@@ -886,7 +885,7 @@ mod tests {
 
     #[test]
     fn required_tables_cover_the_lifecycle_suppression_set() {
-        // Regression guard: these six are what stop a restore from
+        // Regression guard: these five are what stop a restore from
         // resurrecting deleted content. If someone trims REQUIRED_TABLES,
         // this fails before an unsafe archive can be produced.
         for t in [
@@ -895,7 +894,6 @@ mod tests {
             "claim_tombstones",
             "source_event_inbox",
             "review_routing",
-            "export_previews",
         ] {
             assert!(REQUIRED_TABLES.contains(&t), "{t} must be required");
         }

@@ -219,7 +219,6 @@ pub async fn file_without_text(
 
 /// Keep `bytes` as an upload of `project`: exact bytes in the evidence
 /// store, a receipt, and a revision of the project's upload source.
-#[allow(clippy::too_many_arguments)]
 pub async fn store_upload(
     state: &AppState,
     tenant: korestra_domain::TenantId,
@@ -235,9 +234,10 @@ pub async fn store_upload(
 
     // Exact bytes -> content-addressed evidence store (durable, hash-verified).
     let object_ref = state.evidence.put(bytes).map_err(|e| {
+        tracing::error!(error = ?e, "evidence store write failed");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new(format!("evidence store: {e:?}"))),
+            Json(ErrorResponse::new("internal server error")),
         )
     })?;
 
@@ -264,9 +264,10 @@ pub async fn store_upload(
         event_time: outcome.event_time.or(event_time),
     };
     state.uploads.record(receipt.clone()).await.map_err(|e| {
+        tracing::error!(error = %e, "upload receipt store failed");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new(format!("upload receipt store: {e}"))),
+            Json(ErrorResponse::new("internal server error")),
         )
     })?;
 
@@ -283,9 +284,10 @@ pub async fn store_upload(
         )
         .await
         .map_err(|e| {
+            tracing::error!(error = %e, "upload revision materialization failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(format!("upload revision: {e}"))),
+                Json(ErrorResponse::new("internal server error")),
             )
         })?;
     }
@@ -575,9 +577,10 @@ pub async fn create_from_chat(
     };
     let store = korestra_storage::chat::ChatStore::new(pool);
     let failed = |e: korestra_storage::chat::ChatStoreError| {
+        tracing::error!(error = %e, "upload from chat failed");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new(e.to_string())),
+            Json(ErrorResponse::new("internal server error")),
         )
     };
     let (name, media_type, bytes) = match (req.attachment_id, req.session_id, req.file_id) {
@@ -636,9 +639,10 @@ pub async fn read_again(
         )
     };
     let internal = |e: String| {
+        tracing::error!(error = %e, "upload read-again failed");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new(e)),
+            Json(ErrorResponse::new("internal server error")),
         )
     };
     let project_id = ProjectId::from_str(&id_str).map_err(|_| not_found("project"))?;
@@ -762,9 +766,10 @@ pub async fn list_uploads(
         .list(caller.context.tenant_id, project_id)
         .await
         .map_err(|e| {
+            tracing::error!(error = %e, "list uploads failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(e.to_string())),
+                Json(ErrorResponse::new("internal server error")),
             )
         })?;
     Ok(Json(list))
@@ -807,19 +812,23 @@ pub async fn get_upload_content(
                 StatusCode::NOT_FOUND,
                 Json(ErrorResponse::new("upload not found")),
             ),
-            other => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(other.to_string())),
-            ),
+            other => {
+                tracing::error!(error = %other, "get upload receipt failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(ErrorResponse::new("internal server error")),
+                )
+            }
         })?;
 
     let bytes = state
         .evidence
         .get_by_str(&receipt.object_ref)
         .map_err(|e| {
+            tracing::error!(error = ?e, "evidence read failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(format!("evidence read failed: {e:?}"))),
+                Json(ErrorResponse::new("internal server error")),
             )
         })?;
     // Defense in depth: the stored hash must still match.

@@ -125,7 +125,7 @@ export function CollectionHealthPanel() {
             {h.total_sources === 0
               ? 'No sources yet.'
               : `${plural(h.total_sources, 'source')}: ${h.ok_sources} working${
-                  h.degraded_sources > 0 ? `, ${h.degraded_sources} need attention` : ''
+                  h.degraded_sources > 0 ? `, ${h.degraded_sources} ${h.degraded_sources === 1 ? "needs" : "need"} attention` : ''
                 }${h.unknown_sources > 0 ? `, ${h.unknown_sources} not read yet` : ''}.`}
           </p>
         </div>

@@ -44,17 +44,17 @@ impl TestClock {
         }
     }
     pub fn set(&self, now: DateTime<Utc>) {
-        *self.now.lock().unwrap() = now;
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) = now;
     }
     pub fn advance(&self, by: Duration) {
-        let mut g = self.now.lock().unwrap();
+        let mut g = self.now.lock().unwrap_or_else(|e| e.into_inner());
         *g += by;
     }
 }
 
 impl Clock for TestClock {
     fn now(&self) -> DateTime<Utc> {
-        *self.now.lock().unwrap()
+        *self.now.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 

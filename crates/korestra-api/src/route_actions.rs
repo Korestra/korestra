@@ -56,6 +56,7 @@ pub static ROUTES: &[RouteAction] = &[
     ("GET", "/api/v1/projects/{id}/slack-dms", AnyCaller),
     ("PUT", "/api/v1/projects/{id}/slack-dms", AnyCaller),
     ("GET", "/api/v1/connectors", AnyCaller),
+    ("GET", "/api/v1/openapi.json", AnyCaller),
     ("PUT", "/api/v1/connectors/{id}", AnyCaller),
     ("DELETE", "/api/v1/connectors/{id}", AnyCaller),
     ("POST", "/api/v1/connectors/{id}/test", AnyCaller),

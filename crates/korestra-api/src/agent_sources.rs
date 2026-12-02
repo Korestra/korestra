@@ -672,17 +672,16 @@ pub async fn watching(
 /// Watch `place` (or update the reason and interval of a watched one).
 /// `allow_new` false refuses a place not recorded yet. Returns its id and
 /// `added` | `updated` | `watching again`.
-#[allow(clippy::too_many_arguments)]
 pub async fn watch(
     pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
+    scope: crate::ProjectScope,
     run: Uuid,
     place: &Place,
     why: &str,
     every_days: i32,
     allow_new: bool,
 ) -> Result<(Uuid, &'static str), String> {
+    let crate::ProjectScope { tenant, project } = scope;
     let db = |e: sqlx::Error| e.to_string();
     // A place the project excludes is never watched.
     let excludes = crate::excludes::Excludes::load(pool, tenant, project)
@@ -905,10 +904,7 @@ pub async fn set_status(
 // ---------------------------------------------------------------------------
 
 fn fail(e: sqlx::Error) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "agent_sources_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("agent_sources_failed", e)
 }
 
 fn refuse(status: StatusCode, error: &str, detail: &str) -> ApiError {

@@ -74,18 +74,23 @@ async fn a_command_step_keeps_the_whole_command_and_its_output() {
     .unwrap();
     let (m, _) = model(runs_it);
     let (session, handle) = custom_agents::start(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into(), None)),
-        f.ctx,
-        f.project,
-        None,
-        &row,
-        "manual",
-        None,
-        "Check the deployment".into(),
-        vec![],
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "fake".into(), None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
+        korestra_api::custom_agents::AgentStart {
+            row: &row,
+            trigger: "manual",
+            schedule: None,
+            message: "Check the deployment".into(),
+            attachments: vec![],
+            picked: None,
+        },
     )
     .await
     .unwrap();

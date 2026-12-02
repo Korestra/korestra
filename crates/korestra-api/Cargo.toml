@@ -44,6 +44,7 @@ korestra-exec = { workspace = true }
 argon2 = "0.5"
 hkdf = "0.12"
 tower = { version = "0.5", features = ["util"] }
+utoipa = { workspace = true }
 
 [dev-dependencies]
 http-body-util = "0.1"

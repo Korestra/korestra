@@ -179,18 +179,23 @@ async fn custom_agent_skips_full_memory_doc_and_records_usage_from_first_call() 
     let window = svc.input_budget_tokens();
 
     let (session, handle) = korestra_api::custom_agents::start(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((svc, "metered-model".into(), None)),
-        f.ctx,
-        f.project,
-        None,
-        &row,
-        "manual",
-        None,
-        "Status?".into(),
-        vec![],
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((svc, "metered-model".into(), None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
+        korestra_api::custom_agents::AgentStart {
+            row: &row,
+            trigger: "manual",
+            schedule: None,
+            message: "Status?".into(),
+            attachments: vec![],
+            picked: None,
+        },
     )
     .await
     .unwrap();

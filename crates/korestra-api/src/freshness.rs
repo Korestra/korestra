@@ -112,12 +112,7 @@ pub async fn get_freshness(
     .bind(id)
     .fetch_all(&pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "freshness_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("freshness_failed", e))?;
     let sections = sqlx::query(
         "SELECT heading, review_by FROM memory_section_reviews
           WHERE tenant_id = $1 AND project_id = $2 ORDER BY heading",
@@ -126,12 +121,7 @@ pub async fn get_freshness(
     .bind(id)
     .fetch_all(&pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "freshness_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("freshness_failed", e))?;
     let due = due_lines(&pool, tenant, id).await;
     Ok(Json(json!({
         "sources": sources.into_iter().map(|r| {
@@ -185,12 +175,7 @@ pub async fn put_freshness(
         .bind(date)
         .execute(&pool)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "freshness_failed", "detail": e.to_string()})),
-            )
-        })?;
+        .map_err(|e| crate::caller::internal_error("freshness_failed", e))?;
         if n.rows_affected() == 0 {
             return Err((
                 StatusCode::NOT_FOUND,
@@ -218,12 +203,7 @@ pub async fn put_freshness(
                 .bind(date)
                 .execute(&pool)
                 .await
-                .map_err(|e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(json!({"error": "freshness_failed", "detail": e.to_string()})),
-                    )
-                })?;
+                .map_err(|e| crate::caller::internal_error("freshness_failed", e))?;
             }
             None => {
                 sqlx::query(
@@ -235,12 +215,7 @@ pub async fn put_freshness(
                 .bind(&heading)
                 .execute(&pool)
                 .await
-                .map_err(|e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(json!({"error": "freshness_failed", "detail": e.to_string()})),
-                    )
-                })?;
+                .map_err(|e| crate::caller::internal_error("freshness_failed", e))?;
             }
         }
     } else {

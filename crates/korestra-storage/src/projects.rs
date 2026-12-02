@@ -37,7 +37,7 @@ impl MemoryProjectStore {
     }
 
     pub fn create_project(&self, project: &Project) -> Result<(), ProjectStoreError> {
-        let mut projs = self.projects.write().unwrap();
+        let mut projs = self.projects.write().unwrap_or_else(|e| e.into_inner());
         // Check duplicate slug in tenant
         for p in projs.values() {
             if p.tenant_id == project.tenant_id && p.slug == project.slug {
@@ -53,7 +53,7 @@ impl MemoryProjectStore {
         tenant_id: TenantId,
         id: ProjectId,
     ) -> Result<Option<Project>, ProjectStoreError> {
-        let projs = self.projects.read().unwrap();
+        let projs = self.projects.read().unwrap_or_else(|e| e.into_inner());
         Ok(projs.get(&(tenant_id, id)).cloned())
     }
 
@@ -62,7 +62,7 @@ impl MemoryProjectStore {
         tenant_id: TenantId,
         slug: &Slug,
     ) -> Result<Option<Project>, ProjectStoreError> {
-        let projs = self.projects.read().unwrap();
+        let projs = self.projects.read().unwrap_or_else(|e| e.into_inner());
         for p in projs.values() {
             if p.tenant_id == tenant_id && &p.slug == slug {
                 return Ok(Some(p.clone()));
@@ -76,7 +76,7 @@ impl MemoryProjectStore {
         tenant_id: TenantId,
         include_archived: bool,
     ) -> Result<Vec<Project>, ProjectStoreError> {
-        let projs = self.projects.read().unwrap();
+        let projs = self.projects.read().unwrap_or_else(|e| e.into_inner());
         let mut list: Vec<Project> = projs
             .values()
             .filter(|p| p.tenant_id == tenant_id && (include_archived || !p.archived))
@@ -91,7 +91,7 @@ impl MemoryProjectStore {
         project: &Project,
         expected_version: u32,
     ) -> Result<(), ProjectStoreError> {
-        let mut projs = self.projects.write().unwrap();
+        let mut projs = self.projects.write().unwrap_or_else(|e| e.into_inner());
         let key = (project.tenant_id, project.id);
         let existing = projs
             .get(&key)
@@ -119,7 +119,7 @@ impl MemoryProjectStore {
     }
 
     pub fn create_component(&self, component: &Component) -> Result<(), ProjectStoreError> {
-        let projs = self.projects.read().unwrap();
+        let projs = self.projects.read().unwrap_or_else(|e| e.into_inner());
         if !projs.contains_key(&(component.tenant_id, component.project_id)) {
             return Err(ProjectStoreError::NotFound(
                 component.project_id.to_string(),
@@ -127,7 +127,7 @@ impl MemoryProjectStore {
         }
         drop(projs);
 
-        let mut comps = self.components.write().unwrap();
+        let mut comps = self.components.write().unwrap_or_else(|e| e.into_inner());
         // Check duplicate slug in project
         for c in comps.values() {
             if c.tenant_id == component.tenant_id
@@ -149,7 +149,7 @@ impl MemoryProjectStore {
         tenant_id: TenantId,
         project_id: ProjectId,
     ) -> Result<Vec<Component>, ProjectStoreError> {
-        let comps = self.components.read().unwrap();
+        let comps = self.components.read().unwrap_or_else(|e| e.into_inner());
         let mut list: Vec<Component> = comps
             .values()
             .filter(|c| c.tenant_id == tenant_id && c.project_id == project_id)
@@ -165,7 +165,7 @@ impl MemoryProjectStore {
         project_id: ProjectId,
         id: ComponentId,
     ) -> Result<Option<Component>, ProjectStoreError> {
-        let comps = self.components.read().unwrap();
+        let comps = self.components.read().unwrap_or_else(|e| e.into_inner());
         Ok(comps.get(&(tenant_id, project_id, id)).cloned())
     }
 }
@@ -209,8 +209,10 @@ impl PgProjectStore {
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         "#;
 
-        let inc_json = serde_json::to_value(&project.inclusion_patterns).unwrap();
-        let exc_json = serde_json::to_value(&project.exclusion_patterns).unwrap();
+        let inc_json = serde_json::to_value(&project.inclusion_patterns)
+            .map_err(|e| ProjectStoreError::Database(e.to_string()))?;
+        let exc_json = serde_json::to_value(&project.exclusion_patterns)
+            .map_err(|e| ProjectStoreError::Database(e.to_string()))?;
 
         let res = sqlx::query(query)
             .bind(*project.tenant_id.as_uuid())
@@ -308,8 +310,10 @@ impl PgProjectStore {
         WHERE tenant_id = $9 AND id = $10 AND settings_version = $11
         "#;
 
-        let inc_json = serde_json::to_value(&project.inclusion_patterns).unwrap();
-        let exc_json = serde_json::to_value(&project.exclusion_patterns).unwrap();
+        let inc_json = serde_json::to_value(&project.inclusion_patterns)
+            .map_err(|e| ProjectStoreError::Database(e.to_string()))?;
+        let exc_json = serde_json::to_value(&project.exclusion_patterns)
+            .map_err(|e| ProjectStoreError::Database(e.to_string()))?;
 
         let res = sqlx::query(query)
             .bind(&project.name)

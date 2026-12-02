@@ -675,10 +675,7 @@ fn ledger(state: &AppState) -> Result<PgPool, ApiError> {
 }
 
 fn db_error(e: sqlx::Error) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error": "notifications_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("notifications_failed", e)
 }
 
 /// `GET /api/v1/projects/{id}/notifications`. Counts of what waits for

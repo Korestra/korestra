@@ -545,17 +545,16 @@ impl Kind {
 /// Record one writing: the windows of `composed` not in `given`, those this
 /// project has not recorded before. Returns how many windows were new (none:
 /// nothing is recorded).
-#[allow(clippy::too_many_arguments)]
 pub async fn record(
     pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
+    scope: crate::ProjectScope,
     kind: Kind,
     origin: Value,
     at: DateTime<Utc>,
     composed: &[&str],
     given: &[&str],
 ) -> Result<usize, sqlx::Error> {
+    let crate::ProjectScope { tenant, project } = scope;
     // What it repeated is recorded first: never its own, here or later.
     note_hashes(pool, tenant, project, &repeated(composed, given)).await?;
     let hashes = fingerprint(composed, given);
@@ -663,25 +662,13 @@ pub async fn record_turn(pool: &PgPool, tenant: Uuid, project: Uuid, w: TurnWrit
     } else {
         Kind::ChatReply
     };
-    let mut results = vec![
-        record(
-            pool,
-            tenant,
-            project,
-            kind,
-            origin,
-            at,
-            &w.sections,
-            &w.given,
-        )
-        .await,
-    ];
+    let scope = crate::ProjectScope::new(tenant, project);
+    let mut results = vec![record(pool, scope, kind, origin, at, &w.sections, &w.given).await];
     for (name, content) in &w.files {
         results.push(
             record(
                 pool,
-                tenant,
-                project,
+                scope,
                 Kind::ChatFile,
                 json!({"session": w.session, "file": name}),
                 at,
@@ -751,8 +738,7 @@ pub async fn record_memory_document(
     let given: Vec<&str> = given.iter().map(String::as_str).collect();
     record(
         pool,
-        tenant,
-        project,
+        crate::ProjectScope::new(tenant, project),
         Kind::MemoryDocument,
         json!({"version": version}),
         Utc::now(),
@@ -915,7 +901,8 @@ pub async fn backfill(
             Kind::ChatReply
         };
         let origin = json!({"session": session, "seq": seq});
-        if record(pool, tenant, project, kind, origin, at, &[&text], &given).await? > 0 {
+        let scope = crate::ProjectScope::new(tenant, project);
+        if record(pool, scope, kind, origin, at, &[&text], &given).await? > 0 {
             recorded += 1;
         }
         let files: Vec<(String, Vec<u8>)> = sqlx::query_as(
@@ -933,19 +920,7 @@ pub async fn backfill(
                 continue;
             };
             let origin = json!({"session": session, "seq": seq, "file": name});
-            if record(
-                pool,
-                tenant,
-                project,
-                Kind::ChatFile,
-                origin,
-                at,
-                &[&content],
-                &given,
-            )
-            .await?
-                > 0
-            {
+            if record(pool, scope, Kind::ChatFile, origin, at, &[&content], &given).await? > 0 {
                 recorded += 1;
             }
         }

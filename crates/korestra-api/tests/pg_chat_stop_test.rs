@@ -106,13 +106,15 @@ async fn a_reply_is_stopped_mid_answer_kept_as_stopped_and_the_follow_up_knows()
         u64::MAX,
     );
     let handle = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((svc, "wanders".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((svc, "wanders".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,
@@ -162,13 +164,15 @@ async fn a_reply_is_stopped_mid_answer_kept_as_stopped_and_the_follow_up_knows()
     let (next, next_prompts) =
         model(|_| answer(json!([{"text": "Tokens travel in a header.", "citation_ids": []}])));
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((next, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((next, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "No — I mean the API token header.".into(),
         OPTS,
@@ -233,13 +237,15 @@ async fn the_stop_route_stops_a_waiting_reply_and_then_has_nothing_to_stop() {
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     let (m, _) = gated_model(|_| answer(json!([])), Some(gate));
     let handle = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,

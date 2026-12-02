@@ -82,13 +82,15 @@ async fn citations_say_current_or_withdrawn_with_dates_and_history_is_history() 
         .unwrap();
     let (m, _) = model(cites_both);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "Which header carries the JWT?".into(),
         OPTS,

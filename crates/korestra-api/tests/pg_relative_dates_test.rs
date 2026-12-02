@@ -117,13 +117,15 @@ async fn relative_times_keep_their_words_and_a_later_reading_does_not_flip_the_d
 
     let (svc, prompts) = run(september);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await
@@ -151,13 +153,15 @@ async fn relative_times_keep_their_words_and_a_later_reading_does_not_flip_the_d
     // Two months later the same words resolve to another date.
     let (svc, _) = run(november);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await

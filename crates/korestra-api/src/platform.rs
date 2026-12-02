@@ -1079,12 +1079,7 @@ pub fn err(status: StatusCode, code: &str, detail: impl Into<String>) -> ApiErro
 }
 
 pub fn internal(e: impl std::fmt::Display) -> ApiError {
-    tracing::error!(error = %e, "platform internal error");
-    err(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "internal",
-        "internal server error",
-    )
+    crate::caller::internal_error("internal", e)
 }
 
 pub fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

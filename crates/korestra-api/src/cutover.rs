@@ -696,8 +696,7 @@ impl Cutover {
 
         let outcome = self
             .complete(
-                tenant,
-                owner,
+                (tenant, owner),
                 &identity,
                 &share,
                 org_name.as_deref(),
@@ -753,11 +752,9 @@ impl Cutover {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn complete(
         &self,
-        tenant: TenantId,
-        owner: PrincipalId,
+        (tenant, owner): (TenantId, PrincipalId),
         identity: &OwnerIdentity,
         share: &[Uuid],
         org_name: Option<&str>,

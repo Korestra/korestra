@@ -212,13 +212,15 @@ async fn what_was_kept_from_a_place_is_not_found_once_it_is_excluded() {
     let live = FakeLive::default();
     let (svc, _) = model(keeps_the_channel);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await
@@ -257,13 +259,15 @@ async fn what_was_kept_from_a_place_is_not_found_once_it_is_excluded() {
         .count();
     let (svc, _) = model(keeps_the_channel);
     let _ = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(),
     )
     .await

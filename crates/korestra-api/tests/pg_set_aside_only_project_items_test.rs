@@ -106,13 +106,15 @@ async fn only_project_items_are_set_aside_and_the_rest_leaves_no_trace() {
     let live = FakeLive::default();
     let (svc, prompts) = model(sorter);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,
@@ -230,13 +232,15 @@ async fn a_whole_place_is_set_aside_listed_and_named_to_later_runs() {
     let live = FakeLive::default();
     let (svc, prompts) = model(place_sorter);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         opts(),
     )
     .await
@@ -264,13 +268,15 @@ async fn a_whole_place_is_set_aside_listed_and_named_to_later_runs() {
     // The next run is told to skip it.
     let (svc, prompts) = model(|_| tools(json!([{"tool": "finish", "args": {"summary": "x"}}])));
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         opts(),
     )
     .await
@@ -294,13 +300,15 @@ async fn a_whole_place_is_set_aside_listed_and_named_to_later_runs() {
     );
     let (svc, prompts) = model(place_sorter);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        project,
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project,
+        },
         opts(),
     )
     .await

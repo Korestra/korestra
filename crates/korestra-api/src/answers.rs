@@ -100,12 +100,10 @@ pub async fn ask(
     );
     q.include_pending = req.include_pending;
     q.limit = req.limit;
-    let answer = service.answer(&q).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": "answer_failed", "detail": e.to_string()})),
-        )
-    })?;
+    let answer = service
+        .answer(&q)
+        .await
+        .map_err(|e| crate::caller::internal_error("answer_failed", e))?;
     Ok((
         StatusCode::OK,
         Json(serde_json::to_value(answer).unwrap_or_default()),
@@ -154,12 +152,7 @@ pub async fn revoke_claim(
             ClaimId::from_uuid(req.claim_id),
         )
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "revoke_failed", "detail": e.to_string()})),
-            )
-        })?;
+        .map_err(|e| crate::caller::internal_error("revoke_failed", e))?;
     // The memory file on disk drops the line at once;
     // the ledger already suppresses it everywhere.
     let not_written = crate::memory::refresh_files(
@@ -215,12 +208,7 @@ pub async fn claim_history(
             ClaimId::from_uuid(claim_id),
         )
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "history_failed", "detail": e.to_string()})),
-            )
-        })?;
+        .map_err(|e| crate::caller::internal_error("history_failed", e))?;
     Ok((
         StatusCode::OK,
         Json(serde_json::to_value(timeline).unwrap_or_default()),
@@ -306,12 +294,7 @@ pub async fn search(
     retrieval
         .ensure_fts(caller.context.tenant_id, project)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "search_failed", "detail": e.to_string()})),
-            )
-        })?;
+        .map_err(|e| crate::caller::internal_error("search_failed", e))?;
 
     let review_mode = if req.include_pending {
         korestra_domain::ReviewMode::PendingExplicit
@@ -322,19 +305,13 @@ pub async fn search(
         &pool,
         source_scope.as_ref(),
         &retrieval,
-        &caller.context,
-        project,
+        (&caller.context, project),
         &req.query,
         review_mode,
         req.limit,
     )
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": "search_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("search_failed", e))?;
     if result.items.len() > req.limit as usize {
         result.items.truncate(req.limit as usize);
         result.partial = true;
@@ -453,20 +430,14 @@ pub async fn search_references(
     let hits = crate::rag::search_references_hybrid(
         &pool,
         scope.as_ref(),
-        tenant,
-        project_id,
+        crate::ProjectScope::new(tenant, project_id),
         Some(*caller.context.principal_id.as_uuid()),
         &req.query,
         fetch_cap,
         private_slack,
     )
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": "reference_search_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("reference_search_failed", e))?;
 
     // Apply project excludes using the stored evidence record.
     let excludes = crate::excludes::Excludes::load(&pool, tenant, project_id)

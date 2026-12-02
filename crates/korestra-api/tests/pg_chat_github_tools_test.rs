@@ -299,13 +299,15 @@ async fn the_project_agent_keeps_a_pull_request_with_its_diff_in_the_references(
     let (svc, _) = model(keeps_a_pull_request);
     let live = FakeLive::default();
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,

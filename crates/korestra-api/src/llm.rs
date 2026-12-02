@@ -1457,7 +1457,7 @@ pub async fn test_project_model(
         state.shared.is_some(),
     )
     .await
-    .map_err(|e| failed(StatusCode::INTERNAL_SERVER_ERROR, "internal", e))?;
+    .map_err(|e| crate::caller::internal_error("internal", e))?;
     crate::settings::maybe_scoped(scope, model_list())
         .await
         .map(Json)
@@ -1563,12 +1563,9 @@ pub async fn test_local_endpoint(
     if !allow_private {
         builder = builder.no_proxy();
     }
-    let client = builder.build().map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": "test_failed", "detail": e.to_string()})),
-        )
-    })?;
+    let client = builder
+        .build()
+        .map_err(|e| crate::caller::internal_error("test_failed", e))?;
     let res = client
         .get(format!("{base}/models"))
         .header("Authorization", format!("Bearer {key}"))

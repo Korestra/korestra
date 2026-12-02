@@ -55,6 +55,14 @@ pub fn explain_for(error: &str, shared: bool) -> Explained {
                 concat!("Nothing to do: the other ", korestra_domain::product!(), " process finishes the job, and nothing is lost."),
             ),
         )
+    } else if e.contains(": not found") && !has(&e, &["credential_rejected", "bad credentials"]) {
+        (
+            "The provider could not find what was asked for (a repository, branch, commit or page that is gone or not visible to this token).",
+            pick(
+                "The token itself works. Check the link or the name that was read, and that the token can see it.",
+                "The login works. Check the link or the name that was read, and that the project's login can see it.",
+            ),
+        )
     } else if has(
         &e,
         &[
@@ -151,7 +159,7 @@ pub fn explain_for(error: &str, shared: bool) -> Explained {
         (
             "The run failed.",
             pick(
-                "See the log (`korestra logs --errors`) for the full message.",
+                "See the log (korestra logs --errors) for the full message.",
                 concat!(
                     "The exact error is below. If it repeats, the ",
                     korestra_domain::product!(),
@@ -585,12 +593,7 @@ pub async fn get_activity(
             Json(json!({"error": "no collection database configured"})),
         )
     })?;
-    let internal = |e: sqlx::Error| {
-        (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("activity query failed: {e}")})),
-        )
-    };
+    let internal = |e: sqlx::Error| crate::caller::internal_error("activity_failed", e);
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM projects WHERE tenant_id = $1 AND id = $2)",
     )

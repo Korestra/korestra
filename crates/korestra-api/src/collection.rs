@@ -28,13 +28,16 @@ pub async fn collection_health_route(
                 StatusCode::OK,
                 Json(serde_json::to_value(health).unwrap_or_else(|_| json!({}))),
             ),
-            Err(e) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({
-                    "status": "unavailable",
-                    "error": format!("collection health query failed: {e}"),
-                })),
-            ),
+            Err(e) => {
+                tracing::error!(error = %e, "collection health query failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({
+                        "status": "unavailable",
+                        "error": "collection health query failed",
+                    })),
+                )
+            }
         },
         None => (
             StatusCode::SERVICE_UNAVAILABLE,

@@ -1144,12 +1144,9 @@ pub(crate) fn bad_request(msg: &str) -> ApiError {
     (StatusCode::BAD_REQUEST, Json(json!({"error": msg})))
 }
 
-/// A 500 with `msg`.
+/// A 500 response; logs the underlying message and avoids leaking internal error text.
 pub fn internal(msg: String) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": msg})),
-    )
+    crate::caller::internal_error("internal", msg)
 }
 
 /// The database, or a 500 where there is none.

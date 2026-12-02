@@ -124,13 +124,15 @@ async fn the_agent_decides_what_to_keep_what_becomes_memory_and_what_to_ignore()
     let (svc, prompts) = model(researcher);
     let live = FakeLive::default();
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(MAX_STEPS),
     )
     .await
@@ -244,13 +246,15 @@ async fn the_agent_decides_what_to_keep_what_becomes_memory_and_what_to_ignore()
     let (svc2, prompts2) =
         model(|_| tools(json!([{"tool": "finish", "args": {"summary": "nothing new"}}])));
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc2,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc2,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(3),
     )
     .await
@@ -281,13 +285,15 @@ async fn a_full_context_must_be_compacted_before_anything_else() {
         }
     });
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             compact_at: 0,
             ..options(6)
@@ -334,13 +340,15 @@ async fn a_model_that_ignores_the_compact_notice_is_compacted_by_the_harness() {
         }
     });
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             compact_at: 0,
             ..options(6)
@@ -417,13 +425,15 @@ async fn a_provider_too_long_answer_compacts_at_once() {
         u64::MAX,
     );
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(5),
     )
     .await
@@ -458,13 +468,15 @@ async fn an_unreadable_reply_is_explained_to_the_model_and_the_run_goes_on() {
     let f = fixture().await;
     let (svc, prompts) = model(garbled);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(6),
     )
     .await
@@ -490,13 +502,15 @@ async fn a_model_with_nothing_left_to_call_ends_the_run_as_done() {
     let f = fixture().await;
     let (svc, prompts) = model(nothing_to_call);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             instruction: Some(korestra_api::project_agent::VERIFY_INSTRUCTION.into()),
             ..options(6)
@@ -556,13 +570,15 @@ async fn a_run_that_reaches_its_token_budget_stops_at_once_and_says_so() {
         45_000,
     );
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(10),
     )
     .await
@@ -600,13 +616,15 @@ async fn a_credential_shape_in_the_conversation_is_withheld_not_a_failed_run() {
     let f = fixture().await;
     let (svc, prompts) = model(bearer_search);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(MAX_STEPS),
     )
     .await
@@ -674,13 +692,15 @@ async fn a_quote_is_checked_against_what_the_read_showed_and_a_miss_says_where()
     let (svc, prompts) = model(quoter);
     let live = FakeLive::default();
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(MAX_STEPS),
     )
     .await
@@ -747,13 +767,15 @@ async fn the_agents_thinking_and_its_prose_are_steps_of_the_run() {
     let (svc, _) = model(thinker);
     let live = FakeLive::default();
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(MAX_STEPS),
     )
     .await
@@ -812,13 +834,15 @@ async fn older_tool_results_are_cleared_by_the_harness_and_the_run_goes_on() {
     let svc = svc.with_context_window(40_000);
     let live = FakeLive::default();
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         options(14),
     )
     .await

@@ -158,7 +158,7 @@ impl SessionStore {
     /// Issue a one-use bootstrap nonce. Returned to the launcher only (never
     /// logged, never in a URL).
     pub fn issue_nonce(&self, value: String) {
-        *self.nonce.lock().unwrap() = Some(value);
+        *self.nonce.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
     }
 
     /// Exchange the nonce for a session capability. ONE USE: a replayed nonce
@@ -166,7 +166,7 @@ impl SessionStore {
     /// The rotated session is persisted when the store is durable; a rotation
     /// invalidates the previous session (one active capability per install).
     pub fn exchange_nonce(&self, presented: &str) -> Option<String> {
-        let mut guard = self.nonce.lock().unwrap();
+        let mut guard = self.nonce.lock().unwrap_or_else(|e| e.into_inner());
         let expected = guard.take(); // one-use: consumed regardless
         match expected {
             Some(expected) if constant_time_eq(expected.as_bytes(), presented.as_bytes()) => {
@@ -178,7 +178,7 @@ impl SessionStore {
                         return None;
                     }
                 }
-                *self.session.lock().unwrap() = Some(session.clone());
+                *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.clone());
                 Some(session)
             }
             _ => None,
@@ -190,7 +190,7 @@ impl SessionStore {
     /// when none was ever issued (persisted like any other). `None` only when
     /// a durable store cannot persist it.
     pub fn current_or_issue(&self) -> Option<String> {
-        let mut current = self.session.lock().unwrap();
+        let mut current = self.session.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = current.as_ref() {
             return Some(s.clone());
         }
@@ -207,7 +207,7 @@ impl SessionStore {
     pub fn is_valid_session(&self, presented: &str) -> bool {
         self.session
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .as_deref()
             .is_some_and(|s| constant_time_eq(s.as_bytes(), presented.as_bytes()))
     }

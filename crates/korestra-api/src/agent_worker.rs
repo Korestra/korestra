@@ -254,13 +254,15 @@ pub async fn run_due(
             };
             Some(
                 run_project_agent(
-                    pool,
-                    evidence,
-                    &model.0,
-                    &model.1.model,
-                    Some(&live),
-                    worker.context,
-                    project,
+                    crate::RunCtx {
+                        pool,
+                        evidence,
+                        model: &model.0,
+                        model_name: &model.1.model,
+                        live: Some(&live),
+                        context: worker.context,
+                        project,
+                    },
                     opts,
                 )
                 .await
@@ -507,13 +509,15 @@ pub async fn run_due_platform(
                 "off (shared mode: in-app only)",
             )));
             run_project_agent(
-                &pool,
-                &rt.state.evidence,
-                &model,
-                &settings.model,
-                Some(&live),
-                context,
-                plan.project,
+                crate::RunCtx {
+                    pool: &pool,
+                    evidence: &rt.state.evidence,
+                    model: &model,
+                    model_name: &settings.model,
+                    live: Some(&live),
+                    context,
+                    project: plan.project,
+                },
                 opts,
             )
             .await

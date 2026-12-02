@@ -216,12 +216,9 @@ pub async fn get_loops(
 ) -> Result<Json<Value>, ApiError> {
     let pool = guard(&state, &caller, id, false).await?;
     let tenant = *caller.context.tenant_id.as_uuid();
-    let loops = list_open(&pool, tenant, id).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "loops_failed", "detail": e})),
-        )
-    })?;
+    let loops = list_open(&pool, tenant, id)
+        .await
+        .map_err(|e| crate::caller::internal_error("loops_failed", e))?;
     Ok(Json(json!({"loops": loops})))
 }
 
@@ -262,12 +259,7 @@ pub async fn dismiss_loop(
     .bind(loop_id)
     .execute(&pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "loops_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("loops_failed", e))?;
     if n.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, Json(json!({"error": "not_open"}))));
     }

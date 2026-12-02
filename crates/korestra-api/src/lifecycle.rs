@@ -65,10 +65,7 @@ fn not_found() -> ApiError {
 }
 
 fn internal(detail: String) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "lifecycle_failed", "detail": detail})),
-    )
+    crate::caller::internal_error("lifecycle_failed", detail)
 }
 
 /// Load the project, enforcing tenant ownership. Returns 404 for both

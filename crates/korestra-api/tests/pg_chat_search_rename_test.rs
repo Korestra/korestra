@@ -56,13 +56,15 @@ async fn a_chat_is_renamed_and_found_by_title_and_by_message_text() {
         .unwrap();
     let (m, _) = model(cite_commit);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         tokens.id,
         "When do tokens expire? Ask about the zebra rollout too".into(),
         OPTS,
@@ -159,13 +161,15 @@ async fn search_is_scoped_to_me_this_project_and_what_i_may_still_read() {
         .unwrap();
     let (m, _) = model(cite_commit);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         mine.id,
         "When do JWT tokens expire?".into(),
         OPTS,

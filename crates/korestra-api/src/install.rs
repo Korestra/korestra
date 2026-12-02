@@ -47,7 +47,8 @@ pub fn load_or_create(data_dir: &Path) -> Result<InstallIdentity, IdentityError>
         tenant_id: TenantId::new(),
         principal_id: PrincipalId::new(),
     };
-    let text = serde_json::to_string_pretty(&identity).unwrap();
+    let text = serde_json::to_string_pretty(&identity)
+        .map_err(|e| IdentityError::Corrupt(e.to_string()))?;
     // write then restrict; create with restrictive mode first where possible
     fs::write(&path, &text)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
@@ -109,7 +110,7 @@ fn write_session_file(data_dir: &Path, session: &str) -> Result<(), IdentityErro
     let text = serde_json::to_string(&DurableSession {
         session: session.to_string(),
     })
-    .unwrap();
+    .map_err(|e| IdentityError::Corrupt(e.to_string()))?;
     fs::write(&path, &text)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700))?;

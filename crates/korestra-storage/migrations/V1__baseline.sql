@@ -677,16 +677,6 @@ CREATE TABLE public.entity_aliases (
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE public.evidence_fts (
-    tenant_id uuid NOT NULL,
-    project_id uuid NOT NULL,
-    claim_id uuid NOT NULL,
-    source_id uuid NOT NULL,
-    revision_id uuid NOT NULL,
-    fts tsvector NOT NULL,
-    projected_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
 CREATE TABLE public.evidence_links (
     tenant_id uuid NOT NULL,
     project_id uuid NOT NULL,
@@ -698,21 +688,6 @@ CREATE TABLE public.evidence_links (
     quote text NOT NULL,
     support_relation text DEFAULT 'supports'::text NOT NULL,
     created_at timestamp with time zone NOT NULL
-);
-
-CREATE TABLE public.export_previews (
-    tenant_id uuid NOT NULL,
-    project_id uuid NOT NULL,
-    id uuid NOT NULL,
-    audience text NOT NULL,
-    requested_by text NOT NULL,
-    included_count integer DEFAULT 0 NOT NULL,
-    excluded_count integer DEFAULT 0 NOT NULL,
-    refused boolean DEFAULT false NOT NULL,
-    refusal_reason text,
-    created_at timestamp with time zone NOT NULL,
-    CONSTRAINT ck_export_counts CHECK (((included_count >= 0) AND (excluded_count >= 0))),
-    CONSTRAINT ck_export_refusal_has_reason CHECK (((refused = false) OR (refusal_reason IS NOT NULL)))
 );
 
 CREATE TABLE public.intent_checks (
@@ -1203,20 +1178,6 @@ CREATE TABLE public.review_submissions (
     CONSTRAINT ck_review_submissions_status CHECK ((status = ANY (ARRAY['queued'::text, 'applying'::text, 'applied'::text, 'failed'::text])))
 );
 
-CREATE TABLE public.reviewed_identity_links (
-    tenant_id uuid NOT NULL,
-    project_id uuid NOT NULL,
-    id uuid NOT NULL,
-    entity_a text NOT NULL,
-    entity_b text NOT NULL,
-    relation text NOT NULL,
-    reviewed_by uuid NOT NULL,
-    decided_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_identity_links_distinct CHECK ((entity_a <> entity_b)),
-    CONSTRAINT chk_identity_links_relation CHECK ((relation = ANY (ARRAY['merged'::text, 'split'::text])))
-);
-
 CREATE TABLE public.revision_distillations (
     tenant_id uuid NOT NULL,
     project_id uuid NOT NULL,
@@ -1515,14 +1476,8 @@ ALTER TABLE ONLY public.derivatives
 ALTER TABLE ONLY public.entity_aliases
     ADD CONSTRAINT entity_aliases_pkey PRIMARY KEY (tenant_id, project_id, id);
 
-ALTER TABLE ONLY public.evidence_fts
-    ADD CONSTRAINT evidence_fts_pkey PRIMARY KEY (tenant_id, project_id, revision_id);
-
 ALTER TABLE ONLY public.evidence_links
     ADD CONSTRAINT evidence_links_pkey PRIMARY KEY (tenant_id, project_id, claim_id, id);
-
-ALTER TABLE ONLY public.export_previews
-    ADD CONSTRAINT export_previews_pkey PRIMARY KEY (tenant_id, project_id, id);
 
 ALTER TABLE ONLY public.intent_checks
     ADD CONSTRAINT intent_checks_pkey PRIMARY KEY (tenant_id, project_id);
@@ -1634,9 +1589,6 @@ ALTER TABLE ONLY public.review_routing
 
 ALTER TABLE ONLY public.review_submissions
     ADD CONSTRAINT review_submissions_pkey PRIMARY KEY (tenant_id, project_id, id);
-
-ALTER TABLE ONLY public.reviewed_identity_links
-    ADD CONSTRAINT reviewed_identity_links_pkey PRIMARY KEY (tenant_id, project_id, id);
 
 ALTER TABLE ONLY public.revision_distillations
     ADD CONSTRAINT revision_distillations_pkey PRIMARY KEY (tenant_id, project_id, revision_id);
@@ -1757,12 +1709,6 @@ CREATE INDEX idx_cutover_state ON public.cutover_runs USING btree (tenant_id, st
 CREATE INDEX idx_derivatives_epoch ON public.derivatives USING btree (tenant_id, policy_epoch);
 
 CREATE INDEX idx_distill_status ON public.revision_distillations USING btree (tenant_id, project_id, status);
-
-CREATE INDEX idx_evidence_fts_claim ON public.evidence_fts USING btree (tenant_id, project_id, claim_id);
-
-CREATE INDEX idx_evidence_fts_tsvec ON public.evidence_fts USING gin (fts);
-
-CREATE INDEX idx_export_previews_scope ON public.export_previews USING btree (tenant_id, project_id, created_at DESC);
 
 CREATE INDEX idx_inbox_pending ON public.source_event_inbox USING btree (tenant_id, project_id, source_id, process_state, received_at);
 
@@ -1939,23 +1885,8 @@ ALTER TABLE ONLY public.entity_aliases
 ALTER TABLE ONLY public.evidence_links
     ADD CONSTRAINT fk_evidence_claim FOREIGN KEY (tenant_id, project_id, claim_id) REFERENCES public.claims(tenant_id, project_id, id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY public.evidence_fts
-    ADD CONSTRAINT fk_evidence_fts_claim FOREIGN KEY (tenant_id, project_id, claim_id) REFERENCES public.claims(tenant_id, project_id, id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.evidence_fts
-    ADD CONSTRAINT fk_evidence_fts_revision FOREIGN KEY (tenant_id, project_id, source_id, revision_id) REFERENCES public.source_revisions(tenant_id, project_id, source_id, id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY public.evidence_links
     ADD CONSTRAINT fk_evidence_revision FOREIGN KEY (tenant_id, project_id, source_id, revision_id) REFERENCES public.source_revisions(tenant_id, project_id, source_id, id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.export_previews
-    ADD CONSTRAINT fk_export_project FOREIGN KEY (tenant_id, project_id) REFERENCES public.projects(tenant_id, id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.reviewed_identity_links
-    ADD CONSTRAINT fk_identity_links_project FOREIGN KEY (tenant_id, project_id) REFERENCES public.projects(tenant_id, id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY public.reviewed_identity_links
-    ADD CONSTRAINT fk_identity_links_reviewer FOREIGN KEY (tenant_id, reviewed_by) REFERENCES public.principals(tenant_id, id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY public.source_event_inbox
     ADD CONSTRAINT fk_inbox_source FOREIGN KEY (tenant_id, project_id, source_id) REFERENCES public.sources(tenant_id, project_id, id) ON DELETE CASCADE;
@@ -2173,11 +2104,7 @@ ALTER TABLE public.derivatives ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.entity_aliases ENABLE ROW LEVEL SECURITY;
 
-ALTER TABLE public.evidence_fts ENABLE ROW LEVEL SECURITY;
-
 ALTER TABLE public.evidence_links ENABLE ROW LEVEL SECURITY;
-
-ALTER TABLE public.export_previews ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.intent_checks ENABLE ROW LEVEL SECURITY;
 
@@ -2261,11 +2188,7 @@ CREATE POLICY korestra_tenant_isolation ON public.derivatives USING ((tenant_id 
 
 CREATE POLICY korestra_tenant_isolation ON public.entity_aliases USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
 
-CREATE POLICY korestra_tenant_isolation ON public.evidence_fts USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
-
 CREATE POLICY korestra_tenant_isolation ON public.evidence_links USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
-
-CREATE POLICY korestra_tenant_isolation ON public.export_previews USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
 
 CREATE POLICY korestra_tenant_isolation ON public.intent_checks USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
 
@@ -2337,8 +2260,6 @@ CREATE POLICY korestra_tenant_isolation ON public.review_routing USING ((tenant_
 
 CREATE POLICY korestra_tenant_isolation ON public.review_submissions USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
 
-CREATE POLICY korestra_tenant_isolation ON public.reviewed_identity_links USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
-
 CREATE POLICY korestra_tenant_isolation ON public.revision_distillations USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
 
 CREATE POLICY korestra_tenant_isolation ON public.service_identities USING ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid)) WITH CHECK ((tenant_id = (NULLIF(current_setting('korestra.tenant_id'::text, true), ''::text))::uuid));
@@ -2406,8 +2327,6 @@ ALTER TABLE public.review_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.review_routing ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.review_submissions ENABLE ROW LEVEL SECURITY;
-
-ALTER TABLE public.reviewed_identity_links ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.revision_distillations ENABLE ROW LEVEL SECURITY;
 
@@ -2529,11 +2448,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.derivatives TO korestra_app;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.entity_aliases TO korestra_app;
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.evidence_fts TO korestra_app;
-
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.evidence_links TO korestra_app;
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.export_previews TO korestra_app;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.intent_checks TO korestra_app;
 
@@ -2608,8 +2523,6 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.review_decisions TO korestra_a
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.review_routing TO korestra_app;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.review_submissions TO korestra_app;
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.reviewed_identity_links TO korestra_app;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.revision_distillations TO korestra_app;
 

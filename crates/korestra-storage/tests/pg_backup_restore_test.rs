@@ -151,7 +151,6 @@ async fn backup_then_restore_into_a_clean_cluster_preserves_history() {
         "claim_tombstones",
         "source_event_inbox",
         "review_routing",
-        "export_previews",
     ] {
         assert!(
             manifest.tables.iter().any(|t| t == required),

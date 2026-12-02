@@ -414,21 +414,35 @@ impl Judge {
     }
 }
 
+/// Verdict details recorded by [`record`].
+pub struct VerdictInput<'a> {
+    pub source: Uuid,
+    pub item_ref: &'a str,
+    pub container: &'a str,
+    pub relevant: bool,
+    pub reason: &'a str,
+    pub decided_by: &'a str,
+    pub revision: Uuid,
+    pub basis: &'a str,
+}
+
 /// Record whether a source item is about the project.
-#[allow(clippy::too_many_arguments)]
 pub async fn record(
     pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
-    source: Uuid,
-    item_ref: &str,
-    container: &str,
-    relevant: bool,
-    reason: &str,
-    decided_by: &str,
-    revision: Uuid,
-    basis: &str,
+    scope: crate::ProjectScope,
+    input: VerdictInput<'_>,
 ) -> Result<(), sqlx::Error> {
+    let crate::ProjectScope { tenant, project } = scope;
+    let VerdictInput {
+        source,
+        item_ref,
+        container,
+        relevant,
+        reason,
+        decided_by,
+        revision,
+        basis,
+    } = input;
     sqlx::query(
         r#"
         INSERT INTO item_relevance (tenant_id, project_id, source_id, item_ref, container,

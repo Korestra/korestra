@@ -105,13 +105,15 @@ fn cite_claim(prompt: &str) -> String {
 
 async fn run_agent(f: &Fixture, svc: &ModelService) -> korestra_api::project_agent::AgentRunReport {
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        svc,
-        "metered-fake",
-        Some(&FakeLive::default()),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: svc,
+            model_name: "metered-fake",
+            live: Some(&FakeLive::default()),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,
@@ -133,13 +135,15 @@ async fn chat_once(f: &Fixture, svc: ModelService, question: &str) -> (Uuid, Val
         .await
         .unwrap();
     start_turn(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((svc, "metered-fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((svc, "metered-fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         question.into(),
         TurnOptions {

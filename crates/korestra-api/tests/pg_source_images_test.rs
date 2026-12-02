@@ -81,13 +81,15 @@ async fn run_turn(f: &Fixture, live: Arc<FakeLive>, takes: Takes) -> (Value, Vec
         .unwrap();
     let (m, prompts) = model(reads_and_shows);
     let handle = korestra_api::chat::start_turn_files(
-        f.pg.pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into(), None)),
-        Some(live),
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: f.pg.pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "fake".into(), None)),
+            live: Some(live),
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session.id,
         "What does the new refund flow look like?".into(),
         korestra_api::chat::TurnOptions {
@@ -269,13 +271,15 @@ async fn the_project_agent_reads_images_with_what_it_reads() {
     let live = FakeLive::default();
     let (svc, prompts) = model(agent_reads_images);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "manual",
             instruction: None,

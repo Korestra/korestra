@@ -1327,12 +1327,7 @@ pub async fn get_memory(
             Json(json!({"error": "ledger_unavailable"})),
         ));
     };
-    let db = |e: sqlx::Error| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "memory_failed", "detail": e.to_string()})),
-        )
-    };
+    let db = |e: sqlx::Error| crate::caller::internal_error("memory_failed", e);
     // Shared mode: only what this reader's sources support (see
     // `content_in_scope`).
     let scope = state
@@ -1467,10 +1462,7 @@ pub fn line_diff(a: &str, b: &str) -> Vec<DiffLine> {
 }
 
 fn memory_error(e: sqlx::Error) -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "memory_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("memory_failed", e)
 }
 
 async fn memory_guard(

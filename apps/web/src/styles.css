@@ -670,6 +670,7 @@ input[type='radio'] {
 }
 
 pre.code-block {
+  max-width: 100%;
   margin: 0;
   padding: 12px 14px;
   border-radius: var(--radius);
@@ -1932,6 +1933,14 @@ pre.code-block {
 }
 
 /* The project agent's reasoning and prose, in its step list. */
+.agent-steps li,
+.agent-steps pre,
+.agent-steps code {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .agent-step-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

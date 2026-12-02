@@ -1556,10 +1556,7 @@ fn invalid(detail: impl Into<String>) -> ApiError {
 }
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "internal", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("internal", e)
 }
 
 async fn shown(

@@ -334,12 +334,7 @@ pub async fn get_coverage(
             Json(json!({"error": "ledger_unavailable"})),
         )
     })?;
-    let failed = |e: sqlx::Error| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "coverage_failed", "detail": e.to_string()})),
-        )
-    };
+    let failed = |e: sqlx::Error| crate::caller::internal_error("coverage_failed", e);
     let tenant = *caller.context.tenant_id.as_uuid();
     let reads = sqlx::query(
         "SELECT target_kind, target_id, last_ok_at, last_error, last_error_at, reads_ok,

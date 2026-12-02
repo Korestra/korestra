@@ -74,9 +74,10 @@ impl ErrorResponse {
 type Refusal = (StatusCode, Json<ErrorResponse>);
 
 fn internal(e: impl std::fmt::Display) -> Refusal {
+    tracing::error!(error = %e, "projects internal error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(ErrorResponse::new(e.to_string())),
+        Json(ErrorResponse::new("internal server error")),
     )
 }
 
@@ -547,12 +548,7 @@ pub async fn get_project(
         .projects
         .get_project(caller.context.tenant_id, proj_id)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(e.to_string())),
-            )
-        })?;
+        .map_err(internal)?;
 
     match opt {
         Some(p) => {
@@ -561,12 +557,7 @@ pub async fn get_project(
                     ProjectLifecycleService::new(pool)
                         .state(caller.context.tenant_id, proj_id)
                         .await
-                        .map_err(|e| {
-                            (
-                                StatusCode::INTERNAL_SERVER_ERROR,
-                                Json(ErrorResponse::new(e.to_string())),
-                            )
-                        })?,
+                        .map_err(internal)?,
                 ),
                 None => None,
             };
@@ -614,12 +605,8 @@ pub async fn update_project(
         .projects
         .get_project(caller.context.tenant_id, proj_id)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(e.to_string())),
-            )
-        })? {
+        .map_err(internal)?
+    {
         Some(p) => p,
         None => {
             return Err((
@@ -679,10 +666,7 @@ pub async fn update_project(
                 StatusCode::CONFLICT,
                 Json(ErrorResponse::new(format!("duplicate slug: {s}"))),
             ),
-            other => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(other.to_string())),
-            ),
+            other => internal(other),
         })?;
     let links = links_of(&state, &project).await?;
     write_project_file(&project_folder(&state, project.id), &project, &links);
@@ -763,12 +747,7 @@ pub async fn put_search_mode(
     .bind(&mode)
     .execute(pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new(e.to_string())),
-        )
-    })?
+    .map_err(internal)?
     .rows_affected();
     if changed == 0 {
         return Err((
@@ -841,12 +820,7 @@ async fn slack_dms_reply(
             Json(ErrorResponse::new("no database is connected")),
         ));
     };
-    let failed = |e: korestra_storage::sources::SourceError| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorResponse::new(e.to_string())),
-        )
-    };
+    let failed = internal;
     let tenant = caller.context.tenant_id;
     if let Some(on) = set {
         let changed = korestra_storage::sources::set_slack_dms(
@@ -903,12 +877,8 @@ pub async fn get_manifest(
         .projects
         .get_project(caller.context.tenant_id, proj_id)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse::new(e.to_string())),
-            )
-        })? {
+        .map_err(internal)?
+    {
         Some(p) => p,
         None => {
             return Err((

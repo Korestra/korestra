@@ -269,13 +269,15 @@ async fn a_conflict_can_be_answered_from_chat_on_the_persons_click() {
     let (svc, _) = model(disagree);
     let live = FakeLive::default();
     let run = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             max_steps: 5,
             ..RunOptions::from_env("manual", false)
@@ -342,13 +344,15 @@ async fn chat_finds_a_conflict_by_what_it_is_about() {
     let (svc, _) = model(disagree);
     let live = FakeLive::default();
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&live),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&live),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             max_steps: 5,
             ..RunOptions::from_env("manual", false)

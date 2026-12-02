@@ -62,13 +62,15 @@ async fn a_chat_asks_with_fixed_options_and_something_else_and_goes_on_with_the_
         .unwrap();
     let (m, prompts) = model(asks_where);
     let handle = korestra_api::chat::start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session.id,
         "Is it healthy?".into(),
         korestra_api::chat::TurnOptions {
@@ -178,13 +180,15 @@ async fn the_tools_page_switch_takes_the_question_tool_away() {
         .unwrap();
     let (m, prompts) = model(asks_where);
     korestra_api::chat::start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session.id,
         "Is it healthy?".into(),
         korestra_api::chat::TurnOptions {

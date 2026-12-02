@@ -69,13 +69,15 @@ async fn a_long_question_is_taken_whole_and_too_long_is_refused() {
         let (m, seen) = model(answers_at_once);
         prompts = Some(seen);
         start_turn(
-            pool.clone(),
-            f.state.evidence.clone(),
-            Some((m, "fake".into())),
-            None,
-            f.ctx,
-            f.project,
-            None,
+            korestra_api::OwnedRunCtx {
+                pool: pool.clone(),
+                evidence: f.state.evidence.clone(),
+                model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+                live: None,
+                context: f.ctx,
+                project: f.project,
+                scope: None,
+            },
             s.id,
             q,
             OPTS,

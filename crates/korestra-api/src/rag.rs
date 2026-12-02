@@ -329,18 +329,15 @@ pub async fn resolve_embedding_input_price(
     (None, "unknown")
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn record_usage(
     pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
-    operation: &str,
-    source: &str,
+    scope: crate::ProjectScope,
+    (operation, source): (&str, &str),
     principal: Option<Uuid>,
     config: &EmbeddingConfig,
-    model_calls: u64,
-    input_tokens: u64,
+    (model_calls, input_tokens): (u64, u64),
 ) {
+    let crate::ProjectScope { tenant, project } = scope;
     if model_calls == 0 && input_tokens == 0 {
         return;
     }
@@ -628,14 +625,11 @@ pub async fn sync_new_references(pool: &PgPool, tenant: Uuid, project: Uuid, max
     }
     record_usage(
         pool,
-        tenant,
-        project,
-        "store",
-        "sync_references",
+        crate::ProjectScope::new(tenant, project),
+        ("store", "sync_references"),
         None,
         &config,
-        calls,
-        tokens,
+        (calls, tokens),
     )
     .await;
 }
@@ -759,14 +753,11 @@ pub async fn sync_new_claims(pool: &PgPool, tenant: Uuid, project: Uuid, max: us
     }
     record_usage(
         pool,
-        tenant,
-        project,
-        "store",
-        "sync_claims",
+        crate::ProjectScope::new(tenant, project),
+        ("store", "sync_claims"),
         None,
         &config,
-        embed_calls,
-        embed_tokens,
+        (embed_calls, embed_tokens),
     )
     .await;
 }
@@ -782,17 +773,16 @@ pub async fn sync_new_claims(pool: &PgPool, tenant: Uuid, project: Uuid, max: us
 ///   vector search inside the exact same caller authorization scope, fusing
 ///   them with weighted Reciprocal Rank Fusion (RRF) so both exact-ID hits and
 ///   paraphrased semantic hits surface together.
-#[allow(clippy::too_many_arguments)]
 pub async fn search_references_hybrid(
     pool: &PgPool,
     scope: Option<&SourceScope>,
-    tenant: Uuid,
-    project: Uuid,
+    project_scope: crate::ProjectScope,
     principal: Option<Uuid>,
     query: &str,
     limit: usize,
     private_slack: bool,
 ) -> Result<Vec<reference_index::Hit>, sqlx::Error> {
+    let crate::ProjectScope { tenant, project } = project_scope;
     let candidate_cap = limit.max(30);
     // 1. Lexical leg (always available, preserves exact IDs / codes / names).
     let lexical = reference_index::search_in(
@@ -827,14 +817,11 @@ pub async fn search_references_hybrid(
             if let Some(t) = toks {
                 record_usage(
                     pool,
-                    tenant,
-                    project,
-                    "retrieve",
-                    "search_references",
+                    project_scope,
+                    ("retrieve", "search_references"),
                     principal,
                     &config,
-                    1,
-                    t,
+                    (1, t),
                 )
                 .await;
             }
@@ -857,14 +844,11 @@ pub async fn search_references_hybrid(
     if let Some(t) = billed_tokens {
         record_usage(
             pool,
-            tenant,
-            project,
-            "retrieve",
-            "search_references",
+            project_scope,
+            ("retrieve", "search_references"),
             principal,
             &config,
-            1,
-            t,
+            (1, t),
         )
         .await;
     }
@@ -969,18 +953,16 @@ pub async fn search_references_hybrid(
 /// Pre-filtered exact vector scan over `rag_claim_embeddings`, returning
 /// `(claim_id, cosine_similarity)` ordered descending. All authorization,
 /// lifecycle, review-mode, source-scope, and tombstone predicates execute in SQL.
-#[allow(clippy::too_many_arguments)]
 async fn vector_scan_claims(
     pool: &PgPool,
     scope: Option<&SourceScope>,
-    tenant: Uuid,
-    project: Uuid,
+    project_scope: crate::ProjectScope,
     active: &ActiveRagIndex,
     query_vec: &[f32],
-    include_pending: bool,
-    include_historical: bool,
+    (include_pending, include_historical): (bool, bool),
     limit: usize,
 ) -> Result<Vec<(Uuid, f32)>, sqlx::Error> {
+    let crate::ProjectScope { tenant, project } = project_scope;
     let lifecycles: Vec<String> = if include_historical {
         vec!["current".into(), "historical".into()]
     } else {
@@ -1120,14 +1102,11 @@ pub async fn search_memory_hybrid(
                 if let Some(t) = toks {
                     record_usage(
                         pool,
-                        tenant,
-                        project,
-                        "retrieve",
-                        "search_memory",
+                        crate::ProjectScope::new(tenant, project),
+                        ("retrieve", "search_memory"),
                         Some(*q.context.principal_id.as_uuid()),
                         &config,
-                        1,
-                        t,
+                        (1, t),
                     )
                     .await;
                 }
@@ -1139,14 +1118,11 @@ pub async fn search_memory_hybrid(
     if let Some(t) = billed_tokens {
         record_usage(
             pool,
-            tenant,
-            project,
-            "retrieve",
-            "search_memory",
+            crate::ProjectScope::new(tenant, project),
+            ("retrieve", "search_memory"),
             Some(*q.context.principal_id.as_uuid()),
             &config,
-            1,
-            t,
+            (1, t),
         )
         .await;
     }
@@ -1155,12 +1131,10 @@ pub async fn search_memory_hybrid(
     let vec_hits = vector_scan_claims(
         pool,
         scope,
-        tenant,
-        project,
+        crate::ProjectScope::new(tenant, project),
         &active,
         &query_vec,
-        q.include_pending,
-        include_historical,
+        (q.include_pending, include_historical),
         max.saturating_mul(2).max(20),
     )
     .await?;
@@ -1211,13 +1185,11 @@ pub async fn search_memory_hybrid(
 /// Hybrid claim search for `POST /api/v1/projects/{id}/search` (and MCP
 /// `korestra_search`). Preserves lexical hits and adds vector-only semantic
 /// hits via RRF with full authorized metadata.
-#[allow(clippy::too_many_arguments)]
 pub async fn search_claims_hybrid(
     pool: &PgPool,
     scope: Option<&SourceScope>,
     retrieval: &RetrievalService,
-    ctx: &RequestContext,
-    project: ProjectId,
+    (ctx, project): (&RequestContext, ProjectId),
     query: &str,
     review_mode: ReviewMode,
     limit: u32,
@@ -1248,14 +1220,11 @@ pub async fn search_claims_hybrid(
                 if let Some(t) = toks {
                     record_usage(
                         pool,
-                        tenant,
-                        project_uuid,
-                        "retrieve",
-                        "search_claims",
+                        crate::ProjectScope::new(tenant, project_uuid),
+                        ("retrieve", "search_claims"),
                         Some(*ctx.principal_id.as_uuid()),
                         &config,
-                        1,
-                        t,
+                        (1, t),
                     )
                     .await;
                 }
@@ -1265,14 +1234,11 @@ pub async fn search_claims_hybrid(
     if let Some(t) = billed_tokens {
         record_usage(
             pool,
-            tenant,
-            project_uuid,
-            "retrieve",
-            "search_claims",
+            crate::ProjectScope::new(tenant, project_uuid),
+            ("retrieve", "search_claims"),
             Some(*ctx.principal_id.as_uuid()),
             &config,
-            1,
-            t,
+            (1, t),
         )
         .await;
     }
@@ -1281,12 +1247,10 @@ pub async fn search_claims_hybrid(
     let vec_hits = vector_scan_claims(
         pool,
         scope,
-        tenant,
-        project_uuid,
+        crate::ProjectScope::new(tenant, project_uuid),
         &active,
         &query_vec,
-        include_pending,
-        false,
+        (include_pending, false),
         (limit as usize).max(30),
     )
     .await?;
@@ -1338,18 +1302,27 @@ pub async fn search_claims_hybrid(
 // Background Conversion Jobs (Raw ↔ RAG)
 // ---------------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
-async fn update_progress(
-    pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
-    job_id: Uuid,
+struct ProgressCounts {
     total: i32,
     processed: i32,
     embedded: i32,
     failed: i32,
+}
+
+async fn update_progress(
+    pool: &PgPool,
+    scope: crate::ProjectScope,
+    job_id: Uuid,
+    counts: ProgressCounts,
     detail: &str,
 ) {
+    let crate::ProjectScope { tenant, project } = scope;
+    let ProgressCounts {
+        total,
+        processed,
+        embedded,
+        failed,
+    } = counts;
     let _ = sqlx::query(
         "UPDATE project_rag_state
             SET total_items = $3, processed_items = $4, embedded_items = $5,
@@ -1419,29 +1392,16 @@ pub async fn run_convert_to_rag(
     requested_by: Option<Uuid>,
     config: EmbeddingConfig,
 ) {
-    let mut embed_calls: u64 = 0;
-    let mut embed_tokens: u64 = 0;
-    let res = convert_to_rag_inner(
-        &pool,
-        &evidence,
-        tenant,
-        project,
-        job_id,
-        &config,
-        &mut embed_calls,
-        &mut embed_tokens,
-    )
-    .await;
+    let scope = crate::ProjectScope::new(tenant, project);
+    let mut totals = (0u64, 0u64);
+    let res = convert_to_rag_inner(&pool, &evidence, scope, job_id, &config, &mut totals).await;
     record_usage(
         &pool,
-        tenant,
-        project,
-        "store",
-        "conversion",
+        scope,
+        ("store", "conversion"),
         requested_by,
         &config,
-        embed_calls,
-        embed_tokens,
+        totals,
     )
     .await;
     if let Err(err) = res {
@@ -1453,27 +1413,26 @@ pub async fn run_convert_to_rag(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn convert_to_rag_inner(
     pool: &PgPool,
     evidence: &korestra_storage::EvidenceStore,
-    tenant: Uuid,
-    project: Uuid,
+    scope: crate::ProjectScope,
     job_id: Uuid,
     config: &EmbeddingConfig,
-    embed_calls: &mut u64,
-    embed_tokens: &mut u64,
+    (embed_calls, embed_tokens): &mut (u64, u64),
 ) -> Result<(), String> {
+    let crate::ProjectScope { tenant, project } = scope;
     // 1. Catch up any unindexed kept revisions first.
     update_progress(
         pool,
-        tenant,
-        project,
+        scope,
         job_id,
-        0,
-        0,
-        0,
-        0,
+        ProgressCounts {
+            total: 0,
+            processed: 0,
+            embedded: 0,
+            failed: 0,
+        },
         "Preparing reference archive entries…",
     )
     .await;
@@ -1523,13 +1482,14 @@ async fn convert_to_rag_inner(
     let total = (ref_rows.len() + claim_rows.len()) as i32;
     update_progress(
         pool,
-        tenant,
-        project,
+        scope,
         job_id,
-        total,
-        0,
-        0,
-        0,
+        ProgressCounts {
+            total,
+            processed: 0,
+            embedded: 0,
+            failed: 0,
+        },
         &format!(
             "Verifying embedding model {} ({} references, {} memory statements)…",
             config.model,
@@ -1692,13 +1652,14 @@ async fn convert_to_rag_inner(
         embedded += batch.len() as i32;
         update_progress(
             pool,
-            tenant,
-            project,
+            scope,
             job_id,
-            total,
-            processed,
-            embedded,
-            0,
+            ProgressCounts {
+                total,
+                processed,
+                embedded,
+                failed: 0,
+            },
             &format!("Embedding references ({processed}/{total})…"),
         )
         .await;
@@ -1774,13 +1735,14 @@ async fn convert_to_rag_inner(
         embedded += batch.len() as i32;
         update_progress(
             pool,
-            tenant,
-            project,
+            scope,
             job_id,
-            total,
-            processed,
-            embedded,
-            0,
+            ProgressCounts {
+                total,
+                processed,
+                embedded,
+                failed: 0,
+            },
             &format!("Embedding memory statements ({processed}/{total})…"),
         )
         .await;
@@ -1882,15 +1844,17 @@ async fn convert_to_raw_inner(
 
     let total = (ref_count + claim_count) as i32;
     let mut removed = 0i32;
+    let scope = crate::ProjectScope::new(tenant, project);
     update_progress(
         pool,
-        tenant,
-        project,
+        scope,
         job_id,
-        total,
-        0,
-        0,
-        0,
+        ProgressCounts {
+            total,
+            processed: 0,
+            embedded: 0,
+            failed: 0,
+        },
         &format!("Removing {total} stored RAG embedding(s)…"),
     )
     .await;
@@ -1921,13 +1885,14 @@ async fn convert_to_raw_inner(
         removed += deleted as i32;
         update_progress(
             pool,
-            tenant,
-            project,
+            scope,
             job_id,
-            total,
-            removed,
-            0,
-            0,
+            ProgressCounts {
+                total,
+                processed: removed,
+                embedded: 0,
+                failed: 0,
+            },
             &format!("Removed {removed}/{total} RAG embeddings…"),
         )
         .await;
@@ -1959,13 +1924,14 @@ async fn convert_to_raw_inner(
         removed += deleted as i32;
         update_progress(
             pool,
-            tenant,
-            project,
+            scope,
             job_id,
-            total,
-            removed,
-            0,
-            0,
+            ProgressCounts {
+                total,
+                processed: removed,
+                embedded: 0,
+                failed: 0,
+            },
             &format!("Removed {removed}/{total} RAG embeddings…"),
         )
         .await;
@@ -2076,7 +2042,7 @@ pub async fn get_rag_status(
     .bind(id)
     .fetch_one(pool)
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    .map_err(|e| crate::caller::internal_error("internal", e))?;
     if !project_exists {
         return Err(api_err(
             StatusCode::NOT_FOUND,
@@ -2096,7 +2062,7 @@ pub async fn get_rag_status(
     .bind(id)
     .fetch_optional(pool)
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    .map_err(|e| crate::caller::internal_error("internal", e))?;
 
     let (
         mode,
@@ -2153,10 +2119,16 @@ pub async fn get_rag_status(
 
     let converting = matches!(status.as_str(), "converting_to_rag" | "converting_to_raw");
     let ref_embeddings: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM rag_reference_embeddings WHERE tenant_id = $1 AND project_id = $2",
+        "SELECT COUNT(*) FROM rag_reference_embeddings emb
+          JOIN reference_entries e
+            ON e.tenant_id = emb.tenant_id AND e.project_id = emb.project_id
+           AND e.revision_id = emb.revision_id AND e.entry_no = emb.entry_no
+          WHERE emb.tenant_id = $1 AND emb.project_id = $2 AND NOT e.superseded
+            AND ($3::text IS NULL OR emb.model_id = $3)",
     )
     .bind(tenant)
     .bind(id)
+    .bind(embedding_model.as_deref())
     .fetch_one(pool)
     .await
     .unwrap_or(0);
@@ -2370,7 +2342,7 @@ pub async fn start_rag_conversion(
     .bind(id)
     .fetch_one(&pool)
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    .map_err(|e| crate::caller::internal_error("internal", e))?;
     if !exists {
         return Err(api_err(
             StatusCode::NOT_FOUND,
@@ -2413,7 +2385,7 @@ pub async fn start_rag_conversion(
     .bind(id)
     .fetch_optional(&pool)
     .await
-    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+    .map_err(|e| crate::caller::internal_error("internal", e))?;
     if let Some((_, ref st, _)) = current {
         if st == "converting_to_rag" || st == "converting_to_raw" {
             return Err(api_err(
@@ -2430,7 +2402,7 @@ pub async fn start_rag_conversion(
     };
     let scope = crate::settings::project_model_scope(&pool, tenant, id, state.shared.is_some())
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e))?;
+        .map_err(|e| crate::caller::internal_error("internal", e))?;
 
     let job_id = Uuid::new_v4();
 
@@ -2468,7 +2440,7 @@ pub async fn start_rag_conversion(
         let mut tx = pool
             .begin()
             .await
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+            .map_err(|e| crate::caller::internal_error("internal", e))?;
         sqlx::query(
             r#"
             INSERT INTO project_rag_state
@@ -2490,7 +2462,7 @@ pub async fn start_rag_conversion(
         .bind(job_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+        .map_err(|e| crate::caller::internal_error("internal", e))?;
 
         sqlx::query(
             r#"
@@ -2508,10 +2480,10 @@ pub async fn start_rag_conversion(
         .bind(config.resolved.provider_label)
         .execute(&mut *tx)
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+        .map_err(|e| crate::caller::internal_error("internal", e))?;
         tx.commit()
             .await
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+            .map_err(|e| crate::caller::internal_error("internal", e))?;
 
         let evidence = state.evidence.clone();
         crate::settings::spawn(async move {
@@ -2548,7 +2520,7 @@ pub async fn start_rag_conversion(
         let mut tx = pool
             .begin()
             .await
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+            .map_err(|e| crate::caller::internal_error("internal", e))?;
         sqlx::query(
             r#"
             INSERT INTO project_rag_state
@@ -2570,7 +2542,7 @@ pub async fn start_rag_conversion(
         .bind(job_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+        .map_err(|e| crate::caller::internal_error("internal", e))?;
 
         sqlx::query(
             r#"
@@ -2586,10 +2558,10 @@ pub async fn start_rag_conversion(
         .bind(actor)
         .execute(&mut *tx)
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+        .map_err(|e| crate::caller::internal_error("internal", e))?;
         tx.commit()
             .await
-            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
+            .map_err(|e| crate::caller::internal_error("internal", e))?;
 
         crate::settings::spawn(async move {
             crate::settings::maybe_scoped(scope, run_convert_to_raw(pool, tenant, id, job_id))
@@ -2630,7 +2602,7 @@ pub async fn list_rag_embedding_models(
     let tenant = *caller.context.tenant_id.as_uuid();
     let scope = crate::settings::project_model_scope(pool, tenant, id, state.shared.is_some())
         .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e))?;
+        .map_err(|e| crate::caller::internal_error("internal", e))?;
 
     let result = crate::settings::maybe_scoped(scope, async {
         let resolved = match resolve_embedding_endpoint() {

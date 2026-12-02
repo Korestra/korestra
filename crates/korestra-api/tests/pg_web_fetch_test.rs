@@ -471,13 +471,15 @@ async fn the_agent_fetches_only_the_owners_urls_and_keeps_a_page_as_a_reference(
         .unwrap();
     let (svc, prompts) = model(web_agent);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        None,
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: None,
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             max_steps: 10,
             auto_publish: true,

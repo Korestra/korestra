@@ -494,10 +494,7 @@ fn ledger(state: &AppState) -> Result<PgPool, ApiError> {
 }
 
 fn db_error(e: sqlx::Error) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "review_inbox_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("review_inbox_failed", e)
 }
 
 async fn submission_json(
@@ -832,12 +829,7 @@ pub(crate) async fn submit_items(
                 "statement",
             )
             .await
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"error": "note_failed", "detail": e})),
-                )
-            })?;
+            .map_err(|e| crate::caller::internal_error("note_failed", e))?;
             item.note = Some(note);
         }
     }
@@ -1054,7 +1046,6 @@ pub async fn resume_pending(state: &AppState) {
 /// then the memory document — only what changed, or all of it when `whole`.
 /// Safe to run twice: an item already decided is skipped by its version
 /// check.
-#[allow(clippy::too_many_arguments)]
 pub async fn apply_submission(
     pool: &PgPool,
     model: Option<(&korestra_model::ModelService, &str)>,

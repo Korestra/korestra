@@ -267,7 +267,17 @@ fn schema_of_examples(examples: &[String]) -> Value {
                 .or_insert_with(|| schema_of_example(&raw));
         }
     }
-    json!({"type": "object", "properties": properties})
+    let mut schema = json!({"type": "object", "properties": properties});
+    // One example shows one way to call the tool: its first argument, unless
+    // marked optional, is needed. Without it some models send `{}`.
+    if let [only] = examples {
+        if let Some((key, raw)) = example_fields(only).into_iter().next() {
+            if !raw.contains("optional") && !raw.contains("either") {
+                schema["required"] = json!([key]);
+            }
+        }
+    }
+    schema
 }
 
 /// A schema for one example value as written in a guide: `"owner/name"`,

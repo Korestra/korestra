@@ -186,7 +186,7 @@ export function MaintenancePanel() {
                     <span>{b.readable && b.created_at ? when(b.created_at) : b.name}</span>
                     {b.readable ? (
                       <span className="badge" title={`${b.tables} tables, ${b.evidence_objects} stored files`}>
-                        {formatBytes(b.evidence_bytes)}
+                        {b.tables} tables · {formatBytes(b.evidence_bytes)} of files
                       </span>
                     ) : (
                       <span className="badge danger" data-testid={`unreadable-${b.name}`} title={b.problem}>

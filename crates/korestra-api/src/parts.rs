@@ -492,15 +492,7 @@ impl AccessPolicy for RolePolicy {
                     .members
                     .grants_for(resolved, on.project())
                     .await
-                    .map_err(|e| {
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(serde_json::json!({
-                                "error": "authorization_unavailable",
-                                "detail": e.to_string()
-                            })),
-                        )
-                    })?;
+                    .map_err(|e| crate::caller::internal_error("authorization_unavailable", e))?;
                 Ok(match authorize(&grants, action) {
                     Decision::Allow => Ok(()),
                     Decision::Deny(reason) => Err(Refused(format!("{reason:?}"))),
@@ -542,15 +534,7 @@ impl AccessPolicy for RolePolicy {
                 caller.context.principal_id,
             )
             .await
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({
-                        "error": "policy_unavailable",
-                        "detail": e.to_string()
-                    })),
-                )
-            })?;
+            .map_err(|e| crate::caller::internal_error("policy_unavailable", e))?;
         Ok(Some(scope))
     }
 
@@ -584,10 +568,7 @@ impl AccessPolicy for RolePolicy {
 // ---------------------------------------------------------------------------
 
 fn internal(e: String) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({"error": "internal", "detail": e})),
-    )
+    crate::caller::internal_error("internal", e)
 }
 
 /// With sign-in, whoever makes a project is its project administrator: they

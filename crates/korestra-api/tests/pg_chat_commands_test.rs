@@ -84,13 +84,15 @@ async fn a_chat_runs_only_the_commands_the_person_allows_with_the_projects_varia
         .unwrap();
     let (m, prompts) = model(two_commands);
     let handle = korestra_api::chat::start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session.id,
         "Print the greeting".into(),
         korestra_api::chat::TurnOptions {
@@ -213,18 +215,23 @@ async fn a_chat_runs_only_the_commands_the_person_allows_with_the_projects_varia
     .unwrap();
     let (m, prompts) = model(agent_command);
     let (_, handle) = custom_agents::start(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into(), None)),
-        f.ctx,
-        f.project,
-        None,
-        &row,
-        "manual",
-        None,
-        "Go".into(),
-        vec![],
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: Some((m, "fake".into(), None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
+        korestra_api::custom_agents::AgentStart {
+            row: &row,
+            trigger: "manual",
+            schedule: None,
+            message: "Go".into(),
+            attachments: vec![],
+            picked: None,
+        },
     )
     .await
     .unwrap();

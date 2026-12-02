@@ -2738,10 +2738,7 @@ pub async fn org_model_view(pool: &PgPool, tenant: Uuid, manage: bool) -> Result
 // ---------------------------------------------------------------------------
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "internal", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("internal", e)
 }
 
 fn bad_request(msg: impl Into<String>) -> ApiError {

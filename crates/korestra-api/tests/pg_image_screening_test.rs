@@ -42,13 +42,15 @@ async fn turn_reply(f: &Fixture, live: Arc<FakeLive>) -> (Value, Vec<String>) {
     let (tenant, project) = (*f.ctx.tenant_id.as_uuid(), *f.project.as_uuid());
     korestra_api::settings::in_local_project(&f.pg.pool, tenant, project, async {
         korestra_api::chat::start_turn_files(
-            f.pg.pool.clone(),
-            f.state.evidence.clone(),
-            Some((m, "fake".into(), None)),
-            Some(live),
-            f.ctx,
-            f.project,
-            None,
+            korestra_api::OwnedRunCtx {
+                pool: f.pg.pool.clone(),
+                evidence: f.state.evidence.clone(),
+                model: Some((m, "fake".into(), None)),
+                live: Some(live),
+                context: f.ctx,
+                project: f.project,
+                scope: None,
+            },
             session.id,
             "Show me the screens".into(),
             korestra_api::chat::TurnOptions {

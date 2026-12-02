@@ -705,7 +705,11 @@ export function ModelFields({
                   {listed.data.model_listed === false && listed.data.model
                     ? ` — “${name(listed.data.model)}” is not one of them.`
                     : '.'}
-                  {dirty ? ' Save to list the models of what you changed.' : ''}
+                </span>
+              )}
+              {dirty && (
+                <span className="hint small" data-testid="model-save-first">
+                  Save your changes first, then press “Check the connection”: the model list is read with the saved key.
                 </span>
               )}
               {!listed.isFetching && listed.data && !listed.data.ok && (

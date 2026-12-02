@@ -103,14 +103,17 @@ impl MemoryUploadRegistry {
     }
 
     pub fn record(&self, receipt: UploadReceipt) {
-        self.receipts.write().unwrap().insert(receipt.id, receipt);
+        self.receipts
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(receipt.id, receipt);
     }
 
     pub fn list(&self, tenant: TenantId, project: ProjectId) -> Vec<UploadReceipt> {
         let mut out: Vec<UploadReceipt> = self
             .receipts
             .read()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .values()
             .filter(|r| r.tenant_id == tenant && r.project_id == project)
             .cloned()
@@ -127,7 +130,7 @@ impl MemoryUploadRegistry {
     ) -> Result<UploadReceipt, UploadStoreError> {
         self.receipts
             .read()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(&id)
             .filter(|r| r.tenant_id == tenant && r.project_id == project)
             .cloned()
@@ -157,7 +160,7 @@ impl UploadRegistry for MemoryUploadRegistry {
         MemoryUploadRegistry::get(self, tenant, project, id)
     }
     async fn read_again(&self, receipt: &UploadReceipt) -> Result<(), UploadStoreError> {
-        let mut all = self.receipts.write().unwrap();
+        let mut all = self.receipts.write().unwrap_or_else(|e| e.into_inner());
         let stored = all
             .get(&receipt.id)
             .filter(|r| r.tenant_id == receipt.tenant_id && r.project_id == receipt.project_id)

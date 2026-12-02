@@ -4,6 +4,8 @@
 //! Scope: migration-file contract only. Ledger schema, unit-of-work
 //! and repositories against a real PostgreSQL instance.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 /// The provider value of the notes the product writes itself, as stored.
 pub const NOTES_PROVIDER: &str = "korestra";
 
@@ -117,8 +119,15 @@ pub fn audit_migrations_dir(dir: &Path) -> Result<Vec<u32>, Vec<String>> {
             continue;
         }
         if valid_migration_name(&name) {
-            let num: u32 = name[1..name.find("__").unwrap()].parse().unwrap();
-            versions.push(num);
+            if let Some(sep) = name.find("__") {
+                if let Ok(num) = name[1..sep].parse::<u32>() {
+                    versions.push(num);
+                } else {
+                    errors.push(format!("invalid migration file: {name}"));
+                }
+            } else {
+                errors.push(format!("invalid migration file: {name}"));
+            }
         } else {
             errors.push(format!("invalid migration file: {name}"));
         }

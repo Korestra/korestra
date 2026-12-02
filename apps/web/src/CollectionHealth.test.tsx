@@ -95,7 +95,7 @@ describe('CollectionHealthPanel', () => {
     renderPanel()
     await waitFor(() => expect(screen.getByTestId('collection-panel')).toBeTruthy())
     expect(screen.getByTestId('collection-status').textContent).toContain('needs attention')
-    expect(screen.getByTestId('collection-digest').textContent).toBe('2 sources: 1 working, 1 need attention.')
+    expect(screen.getByTestId('collection-digest').textContent).toBe('2 sources: 1 working, 1 needs attention.')
     const github = screen.getByTestId('source-github-rust-lang/rustlings').textContent ?? ''
     expect(github).toContain('GitHub · rust-lang/rustlings')
     // No job counters, real/fixture labels or checkpoints: internals.

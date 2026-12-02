@@ -335,15 +335,15 @@ impl<'a> Agent<'_, 'a> {
         // A picture, a recording, a video or a scan: shown to a model that
         // takes it, or why not.
         if let Some((kind, media_type, bytes)) = read.media.clone() {
-            match self.give_media(
-                &item,
-                &read.file.name,
-                Some(kind),
+            match self.give_media(super::source_files::MediaInput {
+                id: &item,
+                name: &read.file.name,
+                kind: Some(kind),
                 media_type,
                 bytes,
-                true,
-                read.note.as_deref(),
-            ) {
+                from_source: true,
+                note: read.note.as_deref(),
+            }) {
                 Ok(given) => out["shown"] = given["note"].clone(),
                 Err(why) => out["not_shown"] = json!(why),
             }

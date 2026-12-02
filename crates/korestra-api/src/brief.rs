@@ -513,10 +513,7 @@ fn unavailable() -> ApiError {
 }
 
 fn failed(e: impl std::fmt::Display) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "brief_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("brief_failed", e)
 }
 
 async fn guard(state: &AppState, caller: &Caller, id: Uuid) -> Result<PgPool, ApiError> {

@@ -27,7 +27,7 @@ fn refuse(code: StatusCode, error: &str, detail: impl Into<String>) -> Refusal {
 }
 
 fn internal(e: impl std::fmt::Display) -> Refusal {
-    refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+    crate::caller::internal_error("internal", e)
 }
 
 async fn allowed(

@@ -26,13 +26,15 @@ async fn an_agent_run_says_how_full_its_context_is() {
     let (svc, _prompts) = model(read_then_finish);
     let svc = svc.with_context_window(60_000);
     let report = run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        &svc,
-        "fake",
-        Some(&FakeLive::default()),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: &svc,
+            model_name: "fake",
+            live: Some(&FakeLive::default()),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         RunOptions {
             trigger: "schedule",
             instruction: None,

@@ -41,13 +41,15 @@ async fn an_unanswered_question_ends_the_wait_and_stays_on_the_reply() {
         .unwrap();
     let (m, _) = model(asks);
     let handle = korestra_api::chat::start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         session.id,
         "What shipped?".into(),
         korestra_api::chat::TurnOptions {

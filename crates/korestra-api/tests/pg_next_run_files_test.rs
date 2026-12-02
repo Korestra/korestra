@@ -61,13 +61,15 @@ async fn run_with(
     opts: RunOptions,
 ) -> korestra_api::project_agent::AgentRunReport {
     run_project_agent(
-        &f.pg.pool,
-        &f.state.evidence,
-        svc,
-        "fake",
-        Some(&FakeLive::default()),
-        f.ctx,
-        *f.project.as_uuid(),
+        korestra_api::RunCtx {
+            pool: &f.pg.pool,
+            evidence: &f.state.evidence,
+            model: svc,
+            model_name: "fake",
+            live: Some(&FakeLive::default()),
+            context: f.ctx,
+            project: *f.project.as_uuid(),
+        },
         opts,
     )
     .await

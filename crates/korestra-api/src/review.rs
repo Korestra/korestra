@@ -231,7 +231,7 @@ impl ReviewStore {
     /// returned unchanged instead of queueing a second entry for the same
     /// meaning. `first_seen_at` is therefore never reset by a re-run.
     pub fn insert(&self, mut p: ReviewProposal) -> ReviewProposal {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = inner
             .proposals
             .values()
@@ -262,7 +262,7 @@ impl ReviewStore {
     /// forever was harmless; now it would show a stale version nobody can
     /// decide.
     pub fn hydrate(&self, p: ReviewProposal) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match inner.proposals.get(&p.id) {
             Some(cached) if cached.proposal_version > p.proposal_version => {}
             _ => {
@@ -274,16 +274,21 @@ impl ReviewStore {
     /// Open proposals that name this one as the pending statement they
     /// conflict with. While any exists, this one is contested.
     pub fn contested_by(&self, id: Uuid) -> Vec<Uuid> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         contested_in(&inner.proposals, id)
     }
 
     pub fn get(&self, id: Uuid) -> Option<ReviewProposal> {
-        self.inner.lock().unwrap().proposals.get(&id).cloned()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .proposals
+            .get(&id)
+            .cloned()
     }
 
     pub fn list_by_project(&self, project_id: Uuid) -> Vec<ReviewProposal> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner
             .proposals
             .values()
@@ -304,7 +309,7 @@ impl ReviewStore {
         decision: &str,
         edited_statement: Option<&str>,
     ) -> Option<ReviewProposal> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let p = inner.proposals.get_mut(&id)?;
         if decision == "edit" {
             p.edited_statement = edited_statement.map(str::trim).map(str::to_string);
@@ -326,7 +331,7 @@ impl ReviewStore {
         reviewer_note: &str,
         actor_id: &str,
     ) -> Result<ReviewProposal, ResolveError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let Some(p) = inner.proposals.get_mut(&id) else {
             return Err(ResolveError::NotFound);
         };
@@ -350,7 +355,9 @@ impl ReviewStore {
             }
         }
         let record = {
-            let p = inner.proposals.get_mut(&id).unwrap();
+            let Some(p) = inner.proposals.get_mut(&id) else {
+                return Err(ResolveError::NotFound);
+            };
             if decision == "edit" {
                 p.edited_statement = edited_statement.map(str::trim).map(str::to_string);
             }
@@ -377,7 +384,7 @@ impl ReviewStore {
         items: &[(Uuid, u64)],
         actor_id: &str,
     ) -> Result<Vec<Uuid>, BatchError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         // Pre-flight under one lock: atomic refusal, nothing half-approved.
         for (id, version) in items {
             let Some(p) = inner.proposals.get(id) else {
@@ -403,7 +410,9 @@ impl ReviewStore {
         let mut approved = Vec::new();
         for (id, _) in items {
             let (record, id) = {
-                let p = inner.proposals.get_mut(id).unwrap();
+                let Some(p) = inner.proposals.get_mut(id) else {
+                    return Err(BatchError::NotFound(*id));
+                };
                 p.status = ProposalStatus::Approved;
                 p.disposition = Some("approve".into());
                 p.proposal_version += 1;
@@ -581,10 +590,7 @@ fn status_str(s: ProposalStatus) -> &'static str {
 }
 
 fn persistence_error(e: impl std::fmt::Display) -> (StatusCode, Json<serde_json::Value>) {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "review_persistence_failed", "detail": e.to_string()})),
-    )
+    crate::caller::internal_error("review_persistence_failed", e)
 }
 
 /// Write a proposal row (insert or update in place). `payload` carries the

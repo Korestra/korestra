@@ -178,13 +178,10 @@ impl Proposer {
         ))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn propose(
         &mut self,
         pool: &PgPool,
-        tenant: Uuid,
-        project: Uuid,
-        principal: Uuid,
+        scope: crate::ActorScope,
         kind: &str,
         summary: String,
         payload: Value,
@@ -195,10 +192,10 @@ impl Proposer {
                                        payload, status, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', NOW())",
         )
-        .bind(tenant)
-        .bind(project)
+        .bind(scope.tenant)
+        .bind(scope.project)
         .bind(id)
-        .bind(principal)
+        .bind(scope.principal)
         .bind(kind)
         .bind(&summary)
         .bind(&payload)
@@ -221,7 +218,6 @@ impl Proposer {
     }
 
     /// `answer_conflict`
-    #[allow(clippy::too_many_arguments)]
     pub async fn answer_conflict(
         &mut self,
         pool: &PgPool,
@@ -252,9 +248,7 @@ impl Proposer {
         let statement = (answer == "edit").then(|| text(args, &["statement"]));
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            crate::ActorScope::new(tenant, project, principal),
             "answer_conflict",
             format!("Answer the conflict {line}: {words}."),
             json!({"proposal_id": proposal, "proposal_version": version, "action": answer,
@@ -264,7 +258,6 @@ impl Proposer {
     }
 
     /// `correct_memory`
-    #[allow(clippy::too_many_arguments)]
     pub async fn correct_memory(
         &mut self,
         pool: &PgPool,
@@ -281,9 +274,7 @@ impl Proposer {
         let why = short(&text(args, &["why", "reason"]), 500);
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            crate::ActorScope::new(tenant, project, principal),
             "correct_memory",
             format!(
                 "Replace in project memory: \"{}\" → \"{}\"{}",
@@ -317,9 +308,7 @@ impl Proposer {
         let why = short(&text(args, &["why", "reason"]), 500);
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            crate::ActorScope::new(tenant, project, principal),
             "add_memory",
             format!("Add to project memory: \"{}\"", short(&statement, 300)),
             json!({"statement": statement, "why": why}),
@@ -328,7 +317,6 @@ impl Proposer {
     }
 
     /// `withdraw_memory`
-    #[allow(clippy::too_many_arguments)]
     pub async fn withdraw_memory(
         &mut self,
         pool: &PgPool,
@@ -344,9 +332,7 @@ impl Proposer {
         let why = short(&text(args, &["why", "reason"]), 500);
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            crate::ActorScope::new(tenant, project, principal),
             "withdraw_memory",
             format!(
                 "Take out of project memory: \"{}\"{}",
@@ -364,23 +350,18 @@ impl Proposer {
 
     /// `propose_agent`: a
     /// definition, its values sealed in the card's record, created on Apply.
-    #[allow(clippy::too_many_arguments)]
     pub async fn propose_agent(
         &mut self,
         pool: &PgPool,
-        tenant: Uuid,
-        project: Uuid,
-        principal: Uuid,
+        scope: crate::ActorScope,
         chat: Option<Uuid>,
         args: &Value,
         body: &crate::custom_agents::AgentBody,
     ) -> Result<ChatAction, String> {
-        let sealed = crate::custom_agents::seal_proposal(tenant, project, args)?;
+        let sealed = crate::custom_agents::seal_proposal(scope.tenant, scope.project, args)?;
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            scope,
             "create_agent",
             crate::custom_agents::describe_new(body),
             json!({"sealed": sealed, "chat": chat}),
@@ -411,9 +392,7 @@ impl Proposer {
         let sealed = crate::custom_agents::seal_proposal(tenant, project, args)?;
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            crate::ActorScope::new(tenant, project, principal),
             "update_agent",
             summary,
             json!({"sealed": sealed, "agent_id": row.id, "agent": row.name}),
@@ -438,9 +417,7 @@ impl Proposer {
         let about = short(&text(args, &["about"]), 200);
         self.propose(
             pool,
-            tenant,
-            project,
-            principal,
+            crate::ActorScope::new(tenant, project, principal),
             "add_note",
             format!("Add a note to the references: \"{}\"", short(&note, 300)),
             json!({"text": note, "about": about}),
@@ -458,11 +435,7 @@ fn refuse(status: StatusCode, error: &str, detail: String) -> ApiError {
 }
 
 fn db(e: sqlx::Error) -> ApiError {
-    refuse(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "chat_action_failed",
-        e.to_string(),
-    )
+    crate::caller::internal_error("chat_action_failed", e)
 }
 
 /// The person's name for a note, or "the owner".
@@ -574,17 +547,19 @@ pub(crate) async fn owner_note(
 /// Publish a statement a person gave, citing their note; replacing `old`
 /// when given (history keeps it, and neither the old statement nor the
 /// replaced value comes back as a proposal).
-#[allow(clippy::too_many_arguments)]
 async fn publish_owner_statement(
     pool: &PgPool,
-    tenant: Uuid,
-    project: Uuid,
-    principal: Uuid,
+    scope: crate::ActorScope,
     statement: &str,
     note: Uuid,
     old: Option<Uuid>,
     why: &str,
 ) -> Result<Uuid, String> {
+    let crate::ActorScope {
+        tenant,
+        project,
+        principal,
+    } = scope;
     let e = |e: sqlx::Error| e.to_string();
     let (subject, predicate, kind, neighbor) = match old {
         Some(claim) => {
@@ -959,9 +934,7 @@ pub async fn apply_action(
                 .await?;
                 publish_owner_statement(
                     &pool,
-                    tenant,
-                    project,
-                    principal,
+                    crate::ActorScope::new(tenant, project, principal),
                     &statement,
                     note,
                     Some(claim()?),
@@ -990,9 +963,7 @@ pub async fn apply_action(
                 .await?;
                 publish_owner_statement(
                     &pool,
-                    tenant,
-                    project,
-                    principal,
+                    crate::ActorScope::new(tenant, project, principal),
                     &statement,
                     note,
                     None,

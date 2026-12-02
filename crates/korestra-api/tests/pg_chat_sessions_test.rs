@@ -74,13 +74,15 @@ async fn two_sessions_think_at_once_and_each_continues_its_own_conversation() {
 
     let (ma, _) = gated_model(cite_claim, Some(gate.clone()));
     let turn_a = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((ma, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((ma, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         a.id,
         "How are tokens sent?".into(),
         OPTS,
@@ -89,13 +91,15 @@ async fn two_sessions_think_at_once_and_each_continues_its_own_conversation() {
     .expect("turn A starts");
     let (mb, _) = gated_model(cite_claim, Some(gate.clone()));
     let turn_b = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((mb, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((mb, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         b.id,
         "When do tokens expire?".into(),
         OPTS,
@@ -117,13 +121,15 @@ async fn two_sessions_think_at_once_and_each_continues_its_own_conversation() {
     // One turn at a time per session.
     let (again, _) = model(cite_claim);
     let refused = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((again, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((again, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         a.id,
         "Hello?".into(),
         OPTS,
@@ -154,13 +160,15 @@ async fn two_sessions_think_at_once_and_each_continues_its_own_conversation() {
     // Continue A: the model sees A's conversation, never B's.
     let (mc, prompts) = model(cite_claim);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((mc, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((mc, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         a.id,
         "Why that header?".into(),
         OPTS,
@@ -195,13 +203,15 @@ async fn a_stored_reply_is_withdrawn_when_its_claim_is_revoked_and_its_text_purg
         .unwrap();
     let (m, _) = model(cite_claim);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,
@@ -254,13 +264,15 @@ async fn a_reply_resting_on_a_source_i_can_no_longer_read_is_hidden_not_deleted(
         .unwrap();
     let (m, _) = model(cite_commit);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "When do JWT tokens expire?".into(),
         OPTS,
@@ -321,13 +333,15 @@ async fn nobody_else_can_list_open_continue_or_delete_my_chats() {
         .is_none());
     let (m, _) = model(cite_claim);
     let continued = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        them,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: them,
+            project: f.project,
+            scope: None,
+        },
         mine.id,
         "hijack".into(),
         OPTS,
@@ -358,13 +372,15 @@ async fn an_interrupted_turn_does_not_block_the_session() {
     let (m, _) = gated_model(cite_claim, Some(gate));
     // The turn never finishes: the process "dies" with it pending.
     let stuck = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,
@@ -387,13 +403,15 @@ async fn an_interrupted_turn_does_not_block_the_session() {
     assert_eq!(view.messages[1].status, "interrupted");
     let (m2, _) = model(cite_claim);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m2, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m2, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,
@@ -420,13 +438,15 @@ async fn a_reply_still_being_composed_is_not_called_interrupted_however_long_it_
     let gate = Arc::new(Semaphore::new(0));
     let (m, _) = gated_model(cite_claim, Some(gate.clone()));
     let turn = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "A long question".into(),
         OPTS,
@@ -540,13 +560,15 @@ async fn progress_is_visible_while_a_reply_is_composed() {
     let gate = Arc::new(Semaphore::new(1));
     let (m, _) = gated_model(cite_claim, Some(gate.clone()));
     let handle = start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "How are tokens sent?".into(),
         OPTS,

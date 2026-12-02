@@ -142,12 +142,9 @@ pub async fn get_map(
         )
     })?;
     let tenant = *caller.context.tenant_id.as_uuid();
-    let lines = lines(&pool, tenant, id).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": "repo_map_failed", "detail": e})),
-        )
-    })?;
+    let lines = lines(&pool, tenant, id)
+        .await
+        .map_err(|e| crate::caller::internal_error("repo_map_failed", e))?;
     Ok(Json(json!({"lines": lines, "rebuilt": true})))
 }
 

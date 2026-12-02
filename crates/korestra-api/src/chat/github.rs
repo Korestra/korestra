@@ -21,6 +21,18 @@ const SEARCH_PAGE: usize = 20;
 /// The longest query GitHub's search takes.
 const GITHUB_QUERY_CHARS: usize = 256;
 
+struct GitHubTextItem<'a> {
+    source: Uuid,
+    key: String,
+    locator: String,
+    title: String,
+    text: &'a str,
+    record: Value,
+    offset: usize,
+    whole: bool,
+    more: Value,
+}
+
 /// `query` bounded to `owners` (`user:` each, which GitHub ORs), never all of
 /// GitHub: refused when there is no owner. Owners that would make the query
 /// longer than GitHub takes are left out and returned, to search on their own.
@@ -189,19 +201,18 @@ impl<'a> Agent<'_, 'a> {
 
     /// Hand out an `L` item for a GitHub read rendered as text, windowed;
     /// `whole`, in one window of `whole_chars`.
-    #[allow(clippy::too_many_arguments)]
-    fn github_text_item(
-        &mut self,
-        source: Uuid,
-        key: String,
-        locator: String,
-        title: String,
-        text: &str,
-        record: Value,
-        offset: usize,
-        whole: bool,
-        more: Value,
-    ) -> ToolOut {
+    fn github_text_item(&mut self, item: GitHubTextItem<'_>) -> ToolOut {
+        let GitHubTextItem {
+            source,
+            key,
+            locator,
+            title,
+            text,
+            record,
+            offset,
+            whole,
+            more,
+        } = item;
         let text = Self::safe(text)
             .ok_or_else(|| format!("{title} was withheld: it looks like it holds a credential"))?;
         let id = self.live_item(key.clone(), source, locator, &text, "github");
@@ -397,17 +408,17 @@ impl<'a> Agent<'_, 'a> {
         if !filter.is_empty() {
             more["path"] = json!(filter);
         }
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-pull:{repo}#{number}"),
-            format!("github {repo} › pull request #{number}"),
-            format!("{repo} #{number} {}", d.title),
-            &text,
+            key: format!("github-pull:{repo}#{number}"),
+            locator: format!("github {repo} › pull request #{number}"),
+            title: format!("{repo} #{number} {}", d.title),
+            text: &text,
             record,
             offset,
             whole,
             more,
-        )
+        })
     }
 
     pub(super) async fn github_read_commit(
@@ -479,17 +490,17 @@ impl<'a> Agent<'_, 'a> {
         let mut record = serde_json::to_value(&c).unwrap_or_default();
         record["kind"] = json!("commit");
         record["files"] = json!(files);
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-commit:{repo}:{}", c.sha),
-            format!("github {repo} › commit {}", short(&c.sha)),
-            format!("{repo} commit {}", short(&c.sha)),
-            &text,
+            key: format!("github-commit:{repo}:{}", c.sha),
+            locator: format!("github {repo} › commit {}", short(&c.sha)),
+            title: format!("{repo} commit {}", short(&c.sha)),
+            text: &text,
             record,
             offset,
             whole,
-            json!({"repo": repo, "sha": c.sha}),
-        )
+            more: json!({"repo": repo, "sha": c.sha}),
+        })
     }
 
     pub(super) async fn github_compare(
@@ -545,17 +556,17 @@ impl<'a> Agent<'_, 'a> {
             "kind": "github_text", "repo": repo, "what": "comparison",
             "title": format!("{base}...{head}"), "text": text,
         });
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-compare:{repo}:{base}...{head}"),
-            format!("github {repo} › {base}...{head}"),
-            format!("{repo} {base}...{head}"),
-            &text,
+            key: format!("github-compare:{repo}:{base}...{head}"),
+            locator: format!("github {repo} › {base}...{head}"),
+            title: format!("{repo} {base}...{head}"),
+            text: &text,
             record,
             offset,
             whole,
-            json!({"repo": repo, "base": base, "head": head}),
-        )
+            more: json!({"repo": repo, "base": base, "head": head}),
+        })
     }
 
     async fn get(&self, path: &str) -> Result<Value, String> {
@@ -683,17 +694,17 @@ impl<'a> Agent<'_, 'a> {
             "kind": "github_text", "repo": repo, "what": "release",
             "title": tag_name, "text": text, "url": s(&r, "html_url"),
         });
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-release:{repo}:{tag_name}"),
-            format!("github {repo} › release {tag_name}"),
-            format!("{repo} release {tag_name}"),
-            &text,
+            key: format!("github-release:{repo}:{tag_name}"),
+            locator: format!("github {repo} › release {tag_name}"),
+            title: format!("{repo} release {tag_name}"),
+            text: &text,
             record,
             offset,
-            false,
-            json!({"repo": repo, "tag": tag_name}),
-        )
+            whole: false,
+            more: json!({"repo": repo, "tag": tag_name}),
+        })
     }
 
     pub(super) async fn github_list_workflow_runs(
@@ -799,17 +810,17 @@ impl<'a> Agent<'_, 'a> {
             "kind": "github_text", "repo": repo, "what": "workflow run",
             "title": format!("run {id}"), "text": text,
         });
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-run:{repo}:{id}"),
-            format!("github {repo} › workflow run {id}"),
-            format!("{repo} workflow run {id}"),
-            &text,
+            key: format!("github-run:{repo}:{id}"),
+            locator: format!("github {repo} › workflow run {id}"),
+            title: format!("{repo} workflow run {id}"),
+            text: &text,
             record,
             offset,
-            false,
-            json!({"repo": repo, "id": id}),
-        )
+            whole: false,
+            more: json!({"repo": repo, "id": id}),
+        })
     }
 
     pub(super) async fn github_read_job_log(
@@ -860,17 +871,17 @@ impl<'a> Agent<'_, 'a> {
             "kind": "github_text", "repo": repo, "what": "job log",
             "title": format!("job {job}"), "text": text,
         });
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-job-log:{repo}:{job}"),
-            format!("github {repo} › job {job} log"),
-            format!("{repo} job {job} log"),
-            &text,
+            key: format!("github-job-log:{repo}:{job}"),
+            locator: format!("github {repo} › job {job} log"),
+            title: format!("{repo} job {job} log"),
+            text: &text,
             record,
             offset,
-            false,
-            json!({"repo": repo, "job_id": job}),
-        )
+            whole: false,
+            more: json!({"repo": repo, "job_id": job}),
+        })
     }
 
     pub(super) async fn github_repo_info(&mut self, repo: &str, offset: usize) -> ToolOut {
@@ -939,17 +950,17 @@ impl<'a> Agent<'_, 'a> {
             "kind": "github_text", "repo": repo, "what": "repository",
             "title": repo, "text": text,
         });
-        self.github_text_item(
+        self.github_text_item(GitHubTextItem {
             source,
-            format!("github-repo:{repo}"),
-            format!("github {repo}"),
-            format!("{repo} repository"),
-            &text,
+            key: format!("github-repo:{repo}"),
+            locator: format!("github {repo}"),
+            title: format!("{repo} repository"),
+            text: &text,
             record,
             offset,
-            false,
-            json!({"repo": repo}),
-        )
+            whole: false,
+            more: json!({"repo": repo}),
+        })
     }
 
     pub(super) async fn github_list_milestones(&mut self, repo: &str, state: &str) -> ToolOut {

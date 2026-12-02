@@ -66,7 +66,7 @@ const INTENSIFIERS: &[&str] = &[
     "an",
 ];
 
-/// Gossip and private life, whoever it is about.
+/// Unconditional gossip and hostility phrases.
 const GOSSIP: &[&str] = &[
     "between you and me",
     "don't tell anyone",
@@ -80,11 +80,6 @@ const GOSSIP: &[&str] = &[
     "is dating",
     "are dating",
     "getting divorced",
-    "his wife",
-    "her husband",
-    "her boyfriend",
-    "his girlfriend",
-    "is pregnant",
     "was drunk",
     "got drunk",
     "hate working with",
@@ -97,7 +92,54 @@ const GOSSIP: &[&str] = &[
     "badmouth",
 ];
 
-/// Capitalized words that are not names.
+/// Personal/family phrases that are gossip in casual chat, but legitimate in
+/// HR, benefits, insurance, leave, visa or relocation policies.
+const FAMILY_GOSSIP: &[&str] = &[
+    "his wife",
+    "her husband",
+    "her boyfriend",
+    "his girlfriend",
+    "is pregnant",
+];
+
+/// Terms indicating HR / benefits / policy text rather than personal gossip.
+const POLICY_CONTEXT: &[&str] = &[
+    "policy",
+    "policies",
+    "benefit",
+    "benefits",
+    "coverage",
+    "insurance",
+    "health plan",
+    "medical plan",
+    "parental leave",
+    "maternity",
+    "paternity",
+    "family leave",
+    "sick leave",
+    "entitled",
+    "eligible",
+    "eligibility",
+    "employee",
+    "employees",
+    "dependent",
+    "dependents",
+    "spouse",
+    "handbook",
+    "reimbursement",
+    "relocation",
+    "allowance",
+    "visa",
+    "stipend",
+];
+
+/// Determiners/modifiers before a word that indicate a thing/system rather than a named person.
+const THING_DETERMINERS: &[&str] = &[
+    "the", "a", "an", "this", "that", "these", "those", "our", "your", "their", "my", "its",
+    "each", "every", "any", "some", "old", "new", "legacy", "current", "next", "previous",
+];
+
+/// Capitalized words that are not person names (common words + technical/product nouns).
 const NOT_NAMES: &[&str] = &[
     "the",
     "this",
@@ -157,11 +199,247 @@ const NOT_NAMES: &[&str] = &[
     "or",
     "so",
     "also",
+    // Technical, product, infrastructure, and domain nouns frequently capitalized.
+    "postgres",
+    "postgresql",
+    "mysql",
+    "sqlite",
+    "redis",
+    "kafka",
+    "rabbit",
+    "rabbitmq",
+    "docker",
+    "kubernetes",
+    "terraform",
+    "ansible",
+    "nginx",
+    "envoy",
+    "caddy",
+    "prometheus",
+    "grafana",
+    "sentry",
+    "datadog",
+    "github",
+    "gitlab",
+    "bitbucket",
+    "jira",
+    "confluence",
+    "slack",
+    "linear",
+    "notion",
+    "figma",
+    "bedrock",
+    "openai",
+    "anthropic",
+    "claude",
+    "gemini",
+    "ollama",
+    "rust",
+    "cargo",
+    "python",
+    "node",
+    "nodejs",
+    "typescript",
+    "javascript",
+    "react",
+    "vite",
+    "webpack",
+    "linux",
+    "macos",
+    "windows",
+    "ubuntu",
+    "debian",
+    "alpine",
+    "latency",
+    "throughput",
+    "memory",
+    "disk",
+    "network",
+    "bandwidth",
+    "storage",
+    "database",
+    "schema",
+    "migration",
+    "migrations",
+    "deploy",
+    "pipeline",
+    "build",
+    "release",
+    "staging",
+    "cluster",
+    "service",
+    "server",
+    "client",
+    "browser",
+    "frontend",
+    "backend",
+    "gateway",
+    "proxy",
+    "router",
+    "queue",
+    "worker",
+    "cache",
+    "index",
+    "search",
+    "query",
+    "sync",
+    "backup",
+    "restore",
+    "billing",
+    "checkout",
+    "invoice",
+    "refund",
+    "refunds",
+    "payment",
+    "payments",
+    "refactor",
+    "config",
+    "setup",
+    "upgrade",
+    "rollback",
+    "scheduler",
+    "webhook",
+    "webhooks",
+    "timeout",
+    "retry",
+    "retries",
+    "vector",
+    "vectors",
+    "retrieval",
+    "startup",
+    "shutdown",
+    "failover",
+    "policy",
+    "process",
+    "workflow",
+    "backlog",
+    "sprint",
+    "ticket",
+    "tickets",
+    "issue",
+    "issues",
+    "branch",
+    "commit",
+    "merge",
+    "diff",
+    "review",
+    "inbox",
+    "dashboard",
+    "report",
+    "export",
+    "import",
+    "upload",
+    "download",
+    "session",
+    "token",
+    "cookie",
+    "secret",
+    "password",
+    "login",
+    "signup",
+    "quota",
+    "limit",
+    "cost",
+    "spend",
+    "usage",
+    "error",
+    "crash",
+    "bug",
+    "patch",
+    "test",
+    "tests",
+    "suite",
+    "spec",
+    "docs",
+    "guide",
+    "script",
+    "tool",
+    "plugin",
+    "connector",
+    "agent",
+    "model",
+    "prompt",
+    "response",
+    "stream",
+    "chunk",
+    "batch",
+    "table",
+    "column",
+    "file",
+    "folder",
+    "path",
+    "link",
+    "page",
+    "channel",
+    "thread",
+    "message",
+    "comment",
+    "project",
+    "workspace",
+    "tenant",
+    "account",
+    "system",
+    "platform",
+    "product",
+    "feature",
+    "module",
+    "package",
+    "crate",
+    "library",
+    "framework",
+    "runtime",
+    "compiler",
+    "linter",
+    "parser",
+    "driver",
+    "adapter",
+    "handler",
+    "endpoint",
+    "route",
+    "cron",
+    "schedule",
+    "job",
+    "task",
+    "step",
+    "turn",
+    "loop",
+    "state",
+    "status",
+    "health",
+    "audit",
+    "trace",
+    "log",
+    "logs",
+    "metric",
+    "metrics",
+    "alert",
+    "incident",
+    "outage",
+    "scale",
 ];
 
+fn looks_like_abstract_noun(lower: &str) -> bool {
+    lower.len() >= 6
+        && [
+            "tion", "sion", "ment", "ness", "ity", "ance", "ence", "ing", "ism", "ware", "base",
+            "ency", "ancy",
+        ]
+        .iter()
+        .any(|suf| lower.ends_with(suf))
+}
+
+fn is_sentence_start(words: &[&str], idx: usize) -> bool {
+    idx == 0
+        || words[idx - 1]
+            .chars()
+            .last()
+            .is_some_and(|c| matches!(c, '.' | '!' | '?' | ':' | ';' | '\n'))
+}
+
 /// Who a word before "is" refers to: a pronoun for a person, an
-/// @mention, or a capitalized name (not an acronym, not a common word).
-fn is_person(word: &str) -> bool {
+/// @mention, or a capitalized name (not a technical/abstract noun or preceded
+/// by a thing determiner).
+fn is_person(words: &[&str], idx: usize, word: &str) -> bool {
     let w = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '@');
     if w.is_empty() {
         return false;
@@ -173,13 +451,29 @@ fn is_person(word: &str) -> bool {
     if w.starts_with('@') && w.len() > 1 {
         return true;
     }
+    if idx > 0 {
+        let prev = words[idx - 1]
+            .to_lowercase()
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_string();
+        if THING_DETERMINERS.contains(&prev.as_str()) {
+            return false;
+        }
+    }
     let mut chars = w.chars();
     let first = chars.next().unwrap_or(' ');
     let rest: String = chars.collect();
-    first.is_uppercase()
+    if !(first.is_uppercase()
         && !rest.is_empty()
         && rest.chars().all(|c| c.is_lowercase() || c == '\'')
-        && !NOT_NAMES.contains(&lower.as_str())
+        && !NOT_NAMES.contains(&lower.as_str()))
+    {
+        return false;
+    }
+    if is_sentence_start(words, idx) && looks_like_abstract_noun(&lower) {
+        return false;
+    }
+    true
 }
 
 /// Why `text` is personal talk about a person, or `None` when it is not.
@@ -187,6 +481,12 @@ pub fn why_personal(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
     if let Some(g) = GOSSIP.iter().find(|g| lower.contains(*g)) {
         return Some(format!("it is gossip or private life (\"{g}\")"));
+    }
+    let in_policy_context = POLICY_CONTEXT.iter().any(|p| lower.contains(*p));
+    if !in_policy_context {
+        if let Some(g) = FAMILY_GOSSIP.iter().find(|g| lower.contains(*g)) {
+            return Some(format!("it is gossip or private life (\"{g}\")"));
+        }
     }
     // "<person> is/was/seems/'s [so/really/…] <trait>".
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -197,7 +497,7 @@ pub fn why_personal(text: &str) -> Option<String> {
         } else {
             (*w, i + 1)
         };
-        if !is_person(person) {
+        if !is_person(&words, i, person) {
             continue;
         }
         let verb_ok = verb_at == i
@@ -279,6 +579,12 @@ mod tests {
             "API is useless without the token header.",
             "May is the month we ship.",
             "This is a joke of a spec: it has no acceptance criteria.",
+            "Postgres is lazy about vacuuming dead tuples unless autovacuum is tuned.",
+            "Latency is insane under bursty write load.",
+            "Migration is a nightmare to work with on large tables.",
+            "Caching is useless when keys include timestamps.",
+            "The health plan policy lets an employee enroll his wife or her husband as a dependent.",
+            "Parental leave benefits apply when an employee or his wife is pregnant.",
         ] {
             assert_eq!(why_personal(t), None, "work: {t}");
         }

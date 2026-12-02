@@ -27,7 +27,6 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use korestra_domain::RequestContext;
-use korestra_model::ModelService;
 
 use crate::caller::{ApiError, Caller};
 use crate::project_agent::{run_project_agent, RunOptions};
@@ -365,27 +364,24 @@ async fn save(
 }
 
 /// Step 3: the project agent reads the sources afresh.
-#[allow(clippy::too_many_arguments)]
 pub async fn read_again(
-    pool: &PgPool,
-    evidence: &korestra_storage::EvidenceStore,
-    model: &ModelService,
-    model_name: &str,
-    live: Option<&dyn crate::live::LiveSources>,
-    context: RequestContext,
-    project: Uuid,
+    ctx: crate::RunCtx<'_>,
     mut report: RebuildReport,
     mut opts: RunOptions,
 ) -> RebuildReport {
+    let crate::RunCtx {
+        pool,
+        model,
+        model_name,
+        context,
+        project,
+        ..
+    } = ctx;
     let tenant = *context.tenant_id.as_uuid();
     opts.trigger = "rebuild";
     opts.instruction = Some(REBUILD_INSTRUCTION.to_string());
     opts.fresh_start = true;
-    match run_project_agent(
-        pool, evidence, model, model_name, live, context, project, opts,
-    )
-    .await
-    {
+    match run_project_agent(ctx, opts).await {
         Ok(run) => {
             report.agent_run = Some(run.id);
             report.read_items = run.references_stored;
@@ -430,22 +426,12 @@ pub async fn read_again(
 }
 
 /// The whole rebuild, in the caller's task (CLI, tests).
-#[allow(clippy::too_many_arguments)]
 pub async fn rebuild_memory(
-    pool: &PgPool,
-    evidence: &korestra_storage::EvidenceStore,
-    model: &ModelService,
-    model_name: &str,
-    live: Option<&dyn crate::live::LiveSources>,
-    context: RequestContext,
-    project: Uuid,
+    ctx: crate::RunCtx<'_>,
     opts: RunOptions,
 ) -> Result<RebuildReport, RebuildError> {
-    let started = begin(pool, context, project, None).await?;
-    Ok(read_again(
-        pool, evidence, model, model_name, live, context, project, started, opts,
-    )
-    .await)
+    let started = begin(ctx.pool, ctx.context, ctx.project, None).await?;
+    Ok(read_again(ctx, started, opts).await)
 }
 
 /// A rebuild left `reading` by a stopped service: say so. The items it reset
@@ -524,12 +510,7 @@ pub async fn start_rebuild(
                 Json(serde_json::json!({"error": "project_not_found"})),
             ))
         }
-        Err(RebuildError::Db(e)) => {
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "rebuild_failed", "detail": e.to_string()})),
-            ))
-        }
+        Err(RebuildError::Db(e)) => return Err(crate::caller::internal_error("rebuild_failed", e)),
     };
     let evidence = state.evidence.clone();
     let context = caller.context;
@@ -542,13 +523,15 @@ pub async fn start_rebuild(
         // A rebuild reads more than a daily run.
         opts.max_steps = opts.max_steps.saturating_mul(2);
         read_again(
-            &pool,
-            &evidence,
-            &model,
-            &model_name,
-            Some(&live),
-            context,
-            project_id,
+            crate::RunCtx {
+                pool: &pool,
+                evidence: &evidence,
+                model: &model,
+                model_name: &model_name,
+                live: Some(&live),
+                context,
+                project: project_id,
+            },
             started,
             opts,
         )
@@ -592,12 +575,7 @@ pub async fn rebuild_status(
     .bind(project_id)
     .fetch_optional(&pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"error": "status_failed", "detail": e.to_string()})),
-        )
-    })?;
+    .map_err(|e| crate::caller::internal_error("status_failed", e))?;
     let last = row.map(|r| {
         serde_json::json!({
             "id": r.get::<Uuid, _>("id"),

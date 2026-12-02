@@ -44,13 +44,15 @@ async fn a_chat_writes_a_file_and_only_its_owner_downloads_it() {
         .unwrap();
     let (m, prompts) = model(writes_a_file);
     start_turn(
-        pool.clone(),
-        f.state.evidence.clone(),
-        Some((m, "fake".into())),
-        None,
-        f.ctx,
-        f.project,
-        None,
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
         s.id,
         "Write a plan".into(),
         OPTS,
