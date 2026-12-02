@@ -91,19 +91,44 @@ fn year_of(word: &str) -> Option<i32> {
 pub fn dates_in(text: &str) -> Vec<WrittenDate> {
     let lower = text.to_lowercase();
     let mut out = Vec::new();
+    let valid_ymd = |y: i32, m: u32, d: u32| chrono::NaiveDate::from_ymd_opt(y, m, d).is_some();
     // Numeric: yyyy-mm-dd, d/m/yyyy or m/d/yyyy (both readings kept).
     for token in lower.split(|c: char| c.is_whitespace() || "(),;".contains(c)) {
         let t = token.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-        let parts: Vec<&str> = t.split(['-', '/', '.']).collect();
-        if parts.len() == 3 && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit())) {
+        // Require one uniform separator (`-`, `/` or `.`). Reject mixed separators
+        // and reject semver-like dotted triples (`1.2.14`, `16.4.20`) that have no
+        // 4-digit year.
+        let sep = if t.contains('-') && !t.contains('/') && !t.contains('.') {
+            '-'
+        } else if t.contains('/') && !t.contains('-') && !t.contains('.') {
+            '/'
+        } else if t.contains('.') && !t.contains('-') && !t.contains('/') {
+            '.'
+        } else {
+            continue;
+        };
+        let parts: Vec<&str> = t.split(sep).collect();
+        if parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        {
+            if sep == '.' && parts[0].len() != 4 && parts[2].len() != 4 {
+                continue;
+            }
             let n: Vec<i64> = parts.iter().filter_map(|p| p.parse().ok()).collect();
             if n.len() != 3 {
                 continue;
             }
             let push = |out: &mut Vec<WrittenDate>, y: i64, m: i64, d: i64| {
-                if (1..=12).contains(&m) && (1..=31).contains(&d) {
+                let year = if y < 100 { 2000 + y } else { y } as i32;
+                if (1900..=2200).contains(&year)
+                    && (1..=12).contains(&m)
+                    && (1..=31).contains(&d)
+                    && valid_ymd(year, m as u32, d as u32)
+                {
                     out.push(WrittenDate {
-                        year: Some(if y < 100 { 2000 + y } else { y } as i32),
+                        year: Some(year),
                         month: m as u32,
                         day: d as u32,
                         raw: t.to_string(),
@@ -138,6 +163,9 @@ pub fn dates_in(text: &str) -> Vec<WrittenDate> {
             _ => continue,
         };
         let year = words.get(year_at).and_then(|x| year_of(x));
+        if !valid_ymd(year.unwrap_or(2024), month, day) {
+            continue;
+        }
         let start = if before.is_some() { i - 1 } else { i };
         let end = if year.is_some() { year_at } else { year_at - 1 };
         out.push(WrittenDate {
@@ -443,5 +471,14 @@ mod tests {
     fn relative_phrases_handles_utf8_case_expansion_without_panic() {
         let p = relative_phrases("İstanbul team ships tomorrow and \u{212A}elvin ships next week.");
         assert_eq!(p, vec!["next week", "tomorrow"]);
+    }
+
+    #[test]
+    fn semver_triples_and_invalid_calendar_dates_are_not_dates() {
+        assert!(dates_in("Upgraded to 1.2.14 and Node 16.4.20.").is_empty());
+        assert!(dates_in("Ships on 2026-02-31 or Feb 31 or April 31, 2026.").is_empty());
+        assert!(dates_in("Not a date: 2026-02-29.").is_empty());
+        assert_eq!(dates_in("Valid leap day: Feb 29 and 2024-02-29.").len(), 2);
+        assert_eq!(dates_in("European date: 31.10.2026.").len(), 1);
     }
 }

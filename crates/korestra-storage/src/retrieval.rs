@@ -892,7 +892,7 @@ fn fuse_rrf(lexical: &[ClaimHit], vector: &[crate::vector::VectorHit]) -> Vec<Cl
     // metadata fetch is a same-scope claim_history lookup in the caller
     // path when needed; fusion never promotes unauthorized content.)
     let mut ordered: Vec<(ClaimId, f64)> = scores.into_iter().collect();
-    ordered.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    ordered.sort_by(|a, b| b.1.total_cmp(&a.1));
     ordered
         .into_iter()
         .filter_map(|(id, _)| meta.remove(&id))

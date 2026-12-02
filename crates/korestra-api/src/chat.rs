@@ -1011,7 +1011,7 @@ fn answer_stream(
     }
     let state = std::sync::Mutex::new(State::default());
     std::sync::Arc::new(move |e: korestra_model::StreamEvent| {
-        let mut s = state.lock().unwrap();
+        let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
         match e {
             korestra_model::StreamEvent::Thinking => {
                 if !s.thinking {
@@ -1862,6 +1862,8 @@ async fn compose_turn(turn: Turn<'_>, input: &ChatInput) -> Result<ChatResponse,
         // is 256k when nothing says, 1M on Bedrock): on "too long", send half
         // and ask again.
         let mut shrinks = 0;
+        let mut prev_fitted: Option<Vec<AgentMessage>> = None;
+        let mut last_too_long: Option<korestra_model::GatewayError> = None;
         // One credential-shaped line in a tool result or a reply would make
         // the gateway refuse every later call of this turn.
         crate::distill::withhold_secrets_in_messages(&mut messages);
@@ -1869,6 +1871,14 @@ async fn compose_turn(turn: Turn<'_>, input: &ChatInput) -> Result<ChatResponse,
         let outcome = loop {
             let (fitted, shortened) =
                 fit_messages(&messages, question_at, budget * COMPACT_AT_PERCENT / 100);
+            if shrinks > 0 && prev_fitted.as_ref() == Some(&fitted) {
+                break Err(last_too_long.unwrap_or(korestra_model::GatewayError::ContextTooLong {
+                    estimated: fitted.iter().map(|m| m.estimated_tokens() + 4).sum(),
+                    budget,
+                    detail: "the prompt could not be shortened further to fit the model's context window".into(),
+                }));
+            }
+            prev_fitted = Some(fitted.clone());
             if shortened && !shortened_noted {
                 shortened_noted = true;
                 reply.notes.push(format!(
@@ -1903,6 +1913,13 @@ async fn compose_turn(turn: Turn<'_>, input: &ChatInput) -> Result<ChatResponse,
                     .sum::<usize>(),
                 tail.iter().map(|m| m.estimated_tokens() + 4).sum::<usize>(),
             );
+            // On the final step of a multi-step turn, withhold tool definitions so
+            // the model writes an answer instead of spending the last call on a tool.
+            let step_tools = if last && max_calls > 1 {
+                korestra_model::ToolSet::default()
+            } else {
+                tools.clone()
+            };
             let request = AgentRequest {
                 context: turn.context,
                 purpose: if turn.agent.is_some() {
@@ -1923,7 +1940,7 @@ async fn compose_turn(turn: Turn<'_>, input: &ChatInput) -> Result<ChatResponse,
                     max_total_cost_micros: 10_000_000,
                 },
                 web_search: agent.web_search_on(),
-                tools: tools.clone(),
+                tools: step_tools,
             };
             let result = match (&turn.events, turn.agent.is_some()) {
                 (events, true) => {
@@ -1942,9 +1959,10 @@ async fn compose_turn(turn: Turn<'_>, input: &ChatInput) -> Result<ChatResponse,
                 (None, false) => model.run_agent_step(&request).await,
             };
             match result {
-                Err(korestra_model::GatewayError::ContextTooLong { .. })
+                Err(e @ korestra_model::GatewayError::ContextTooLong { .. })
                     if shrinks < 4 && budget > 1_000 =>
                 {
+                    last_too_long = Some(e);
                     shrinks += 1;
                     budget = (sent / 2).min(budget / 2).max(1_000);
                 }
@@ -3804,6 +3822,12 @@ impl<'a> Agent<'_, 'a> {
             "give_feedback" if self.feedback_on() => {
                 (args.get("kind"), self.give_feedback(&call.args).await)
             }
+            "list_feedback" if self.feedback_on() => {
+                (args.get("kind"), self.list_feedback(&call.args).await)
+            }
+            "resolve_feedback" if self.feedback_on() => {
+                (args.get("id"), self.resolve_feedback(&call.args).await)
+            }
             "ask_question" if self.questions_on() => (
                 truncate_chars(&args.get("question"), 120),
                 self.ask_question(&call.args).await,
@@ -4516,20 +4540,25 @@ impl<'a> Agent<'_, 'a> {
     ) -> Result<(String, serde_json::Value), String> {
         use crate::agent_feedback as fb;
         let chat = self.turn.feedback_chat.ok_or("not available here")?;
-        if self.feedback_given >= fb::MAX_FEEDBACK_PER_TURN {
-            return Err(format!(
-                "at most {} pieces of feedback a turn",
-                fb::MAX_FEEDBACK_PER_TURN
-            ));
-        }
         let text = |keys: &[&str]| {
             keys.iter()
                 .find_map(|k| args.get(*k).and_then(|v| v.as_str()))
                 .unwrap_or("")
                 .to_string()
         };
+        let resolve_id = text(&["id", "feedback_id"]);
+        let resolve_status = text(&["status", "resolve"]);
+        if !resolve_id.is_empty() && !resolve_status.is_empty() {
+            return self.resolve_feedback(args).await;
+        }
+        if self.feedback_given >= fb::MAX_FEEDBACK_PER_TURN {
+            return Err(format!(
+                "at most {} pieces of feedback a turn",
+                fb::MAX_FEEDBACK_PER_TURN
+            ));
+        }
         let items = self.feedback_items(&fb::item_ids(args));
-        let times = fb::give(
+        let (id, times) = fb::give(
             self.turn.pool,
             *self.turn.context.tenant_id.as_uuid(),
             *self.turn.project.as_uuid(),
@@ -4546,8 +4575,66 @@ impl<'a> Agent<'_, 'a> {
         self.feedback_given += 1;
         Ok((
             "recorded for the owner".into(),
-            serde_json::json!({"recorded": true, "times": times}),
+            serde_json::json!({"id": id, "recorded": true, "times": times}),
         ))
+    }
+
+    async fn list_feedback(
+        &self,
+        args: &serde_json::Value,
+    ) -> Result<(String, serde_json::Value), String> {
+        let _chat = self.turn.feedback_chat.ok_or("not available here")?;
+        let kind = args
+            .get("kind")
+            .or_else(|| args.get("type"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let items = crate::agent_feedback::list_open(
+            self.turn.pool,
+            *self.turn.context.tenant_id.as_uuid(),
+            *self.turn.project.as_uuid(),
+            if kind.is_empty() { None } else { Some(kind) },
+        )
+        .await?;
+        let count = items.len();
+        Ok((
+            format!("{count} open"),
+            serde_json::json!({"feedback": items, "open": count}),
+        ))
+    }
+
+    async fn resolve_feedback(
+        &self,
+        args: &serde_json::Value,
+    ) -> Result<(String, serde_json::Value), String> {
+        let _chat = self.turn.feedback_chat.ok_or("not available here")?;
+        let raw_id = args
+            .get("id")
+            .or_else(|| args.get("feedback_id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let id = Uuid::parse_str(raw_id.trim())
+            .map_err(|_| format!("{raw_id:?} is not a valid feedback uuid"))?;
+        let status = args
+            .get("status")
+            .or_else(|| args.get("resolve"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("done");
+        let res = crate::agent_feedback::resolve(
+            self.turn.pool,
+            *self.turn.context.tenant_id.as_uuid(),
+            *self.turn.project.as_uuid(),
+            id,
+            status,
+            Some(*self.turn.context.principal_id.as_uuid()),
+        )
+        .await?;
+        let outcome = if res["resolved"] == true {
+            format!("marked {}", res["status"].as_str().unwrap_or("done"))
+        } else {
+            format!("already {}", res["status"].as_str().unwrap_or("closed"))
+        };
+        Ok((outcome, res))
     }
 
     /// A chat write tool: propose a change for the person to apply.
@@ -10586,20 +10673,109 @@ pub(crate) fn fit_messages(
         if total(&v) <= budget {
             break;
         }
-        v[*i].content = OMITTED_RESULTS.into();
+        v[*i].content = omit_tool_results(&v[*i].content);
         v[*i].parts.clear();
     }
     if total(&v) > budget {
         if let Some(&i) = results.last() {
             let over = total(&v) - budget;
             let keep = cost(&v[i]).saturating_sub(over + 32);
-            v[i].content = format!(
-                "{}\n[…shortened to fit the model's context window]",
-                truncate_to_tokens(&v[i].content, keep)
-            );
+            v[i].content = shrink_tool_results(&v[i].content, keep);
         }
     }
     (v, true)
+}
+
+fn parse_tool_results_array(content: &str) -> Option<Vec<serde_json::Value>> {
+    let body = content
+        .strip_prefix("TOOL_RESULTS_DATA")?
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start();
+    match serde_json::from_str::<serde_json::Value>(body).ok()? {
+        serde_json::Value::Array(items) => Some(items),
+        _ => None,
+    }
+}
+
+fn omit_tool_results(content: &str) -> String {
+    if let Some(items) = parse_tool_results_array(content) {
+        let stubs: Vec<serde_json::Value> = items
+            .iter()
+            .map(|item| {
+                let mut stub = serde_json::json!({
+                    "omitted": "earlier tool result compacted to fit the model's context window; its id can still be cited; call the tool again if you need the text"
+                });
+                if let Some(tool) = item.get("tool") {
+                    stub["tool"] = tool.clone();
+                }
+                stub
+            })
+            .collect();
+        if let Ok(json) = serde_json::to_string(&stubs) {
+            return format!("TOOL_RESULTS_DATA: {json}");
+        }
+    }
+    OMITTED_RESULTS.into()
+}
+
+fn shrink_json_strings(val: &mut serde_json::Value, max_chars: usize) {
+    match val {
+        serde_json::Value::String(s) if s.chars().count() > max_chars => {
+            let kept: String = s.chars().take(max_chars).collect();
+            *s = format!("{kept}… [shortened to fit context window]");
+        }
+        serde_json::Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                shrink_json_strings(item, max_chars);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (_, v) in map.iter_mut() {
+                shrink_json_strings(v, max_chars);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn shrink_tool_results(content: &str, keep_tokens: usize) -> String {
+    if let Some(items) = parse_tool_results_array(content) {
+        // Shrink string payloads inside the JSON array so the message stays valid
+        // JSON with the exact same item count for native tool-result pairing.
+        let mut limit = (keep_tokens.saturating_mul(3) / items.len().max(1)).clamp(32, 4_000);
+        for _ in 0..8 {
+            let mut candidate = items.clone();
+            for item in &mut candidate {
+                shrink_json_strings(item, limit);
+            }
+            if let Ok(json) = serde_json::to_string(&candidate) {
+                let text = format!("TOOL_RESULTS_DATA: {json}");
+                if korestra_model::estimate_tokens(&text) <= keep_tokens || limit <= 32 {
+                    return text;
+                }
+            }
+            limit = (limit / 2).max(32);
+        }
+        let stubs: Vec<serde_json::Value> = items
+            .iter()
+            .map(|item| {
+                let mut stub =
+                    serde_json::json!({"shortened": "compacted to fit the model's context window"});
+                if let Some(tool) = item.get("tool") {
+                    stub["tool"] = tool.clone();
+                }
+                stub
+            })
+            .collect();
+        if let Ok(json) = serde_json::to_string(&stubs) {
+            return format!("TOOL_RESULTS_DATA: {json}");
+        }
+    }
+    format!(
+        "{}\n[…shortened to fit the model's context window]",
+        truncate_to_tokens(content, keep_tokens)
+    )
 }
 
 #[cfg(test)]

@@ -355,7 +355,7 @@ function AgentDetail({
         {agent.description && <p className="muted small">{agent.description}</p>}
         <p className="small faint">
           {agent.commands
-            ? `Runs commands ${phrase('agent.commands-place', { agent, shared }, ({ shared: team }) => (team ? 'nowhere: not on a server people sign in to' : 'on this machine'))}${agent.allowed_commands.length ? ` — only ${agent.allowed_commands.map((c) => `“${c}”`).join(', ')}` : ' — any command'}.`
+            ? `Runs commands ${phrase('agent.commands-place', { agent, shared }, ({ shared: team }) => (team ? 'nowhere: not on a server people sign in to' : 'on this machine'))}${agent.allowed_commands.includes('*') ? ' — any command' : agent.allowed_commands.length ? ` — only ${agent.allowed_commands.map((c) => `“${c}”`).join(', ')}` : ' — none allowed until prefixes or “*” are added'}.`
             : 'Runs no commands.'}
         </p>
         {error && (

@@ -197,6 +197,7 @@ async fn a_chat_runs_only_the_commands_the_person_allows_with_the_projects_varia
             "instructions": "Print the greeting.",
             // It runs commands: a new agent runs none unless told to.
             "commands": true,
+            "allowed_commands": ["*"],
             "variables": [{"name": "GREETING", "secret": false, "value": "hello-agent"}],
         })),
     )

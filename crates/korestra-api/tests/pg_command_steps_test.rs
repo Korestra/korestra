@@ -57,6 +57,7 @@ async fn a_command_step_keeps_the_whole_command_and_its_output() {
             "instructions": "Run the deployment check.",
             // It runs commands: a new agent runs none unless told to.
             "commands": true,
+            "allowed_commands": ["*"],
             "variables": [{"name": "DEPLOY_TOKEN", "secret": true, "value": SECRET}],
         })),
     )

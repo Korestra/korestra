@@ -63,7 +63,7 @@ async fn a_command_shows_the_file_it_wrote() {
         // It runs commands: a new agent runs none unless told to.
         Some(
             json!({"name": "Screens", "instructions": "Take screenshots.", "max_calls": 5,
-                    "commands": true}),
+                    "commands": true, "allowed_commands": ["*"]}),
         ),
     )
     .await;

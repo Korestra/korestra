@@ -2607,6 +2607,16 @@ impl LiveSources for LiveConnectors {
             issue.updated,
             issue.description_text
         );
+        if !issue.custom_fields.is_empty() {
+            text.push('\n');
+            for (name, val) in &issue.custom_fields {
+                if val.contains('\n') {
+                    text.push_str(&format!("\n{name}:\n{val}"));
+                } else {
+                    text.push_str(&format!("\n{name}: {val}"));
+                }
+            }
+        }
         for c in &issue.comments {
             if !c.body_text.trim().is_empty() {
                 text.push_str(&format!(
@@ -2630,6 +2640,7 @@ impl LiveSources for LiveConnectors {
             "assignee": issue.assignee,
             "labels": issue.labels,
             "components": issue.components,
+            "custom_fields": issue.custom_fields,
             "comments": issue.comments,
             "changelog": issue.changelog,
             "changelog_complete": issue.changelog_complete,

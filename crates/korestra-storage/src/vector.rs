@@ -404,7 +404,7 @@ impl EmbeddingRegistry {
                 }
             })
             .collect();
-        hits.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap());
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         hits.truncate(limit as usize);
         Ok(hits)
     }

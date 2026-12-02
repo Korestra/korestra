@@ -298,24 +298,26 @@ pub fn body(model: &str, messages: &[AgentMessage], ask: &Ask) -> Value {
 }
 
 /// The function calls of a whole answer, as (name, arguments).
-fn function_calls(response: &Value) -> Vec<(String, Value)> {
-    response["output"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(function_call)
-        .collect()
+/// Returns `Err(())` if any function call is incomplete or has truncated JSON arguments.
+fn function_calls_strict(response: &Value) -> Result<Vec<(String, Value)>, &'static str> {
+    let mut out = Vec::new();
+    for item in response["output"].as_array().into_iter().flatten() {
+        if let Some(call) = function_call_strict(item) {
+            out.push(call?);
+        }
+    }
+    Ok(out)
 }
 
-fn function_call(item: &Value) -> Option<(String, Value)> {
+fn function_call_strict(item: &Value) -> Option<Result<(String, Value), &'static str>> {
     if item["type"] != "function_call" {
         return None;
     }
     let name = item["name"].as_str().filter(|n| !n.is_empty())?;
-    Some((
-        name.to_string(),
-        crate::tools::parse_args(&item["arguments"]),
-    ))
+    if item["status"] == "incomplete" {
+        return Some(Err("incomplete function call"));
+    }
+    Some(crate::tools::parse_args_strict(&item["arguments"]).map(|a| (name.to_string(), a)))
 }
 
 /// Whether a message is Korestra's tool request (`{"type":"tool_calls", …}`),
@@ -407,6 +409,106 @@ pub fn replay_whole(text: &str, sink: &StreamSink) {
     }
 }
 
+/// Incremental byte-buffered SSE parser: keeps multi-byte UTF-8 sequences
+/// intact across TCP chunk boundaries and flushes trailing lines without `\n`.
+struct SseBuffer {
+    raw: Vec<u8>,
+    plain: Vec<u8>,
+    is_sse: Option<bool>,
+}
+
+impl SseBuffer {
+    fn new() -> Self {
+        Self {
+            raw: Vec::new(),
+            plain: Vec::new(),
+            is_sse: None,
+        }
+    }
+
+    fn classify(&mut self, eof: bool) {
+        if self.is_sse.is_some() {
+            return;
+        }
+        let first_non_ws = self.raw.iter().position(|b| !b.is_ascii_whitespace());
+        let Some(pos) = first_non_ws else {
+            return;
+        };
+        let rest = &self.raw[pos..];
+        if rest.starts_with(b"data:") || rest.starts_with(b"event:") || rest.starts_with(b":") {
+            self.is_sse = Some(true);
+            return;
+        }
+        if rest.starts_with(b"{") || rest.starts_with(b"[") {
+            self.is_sse = Some(false);
+            self.plain.extend_from_slice(&self.raw);
+            self.raw.clear();
+            return;
+        }
+        // Wait until we have enough bytes to distinguish `"data:"` / `"event:"`
+        // unless a newline or EOF arrived.
+        if rest.len() >= 6 || rest.contains(&b'\n') || eof {
+            self.is_sse = Some(false);
+            self.plain.extend_from_slice(&self.raw);
+            self.raw.clear();
+        }
+    }
+
+    fn emit_line(
+        line_bytes: &[u8],
+        on_data: &mut impl FnMut(&Value) -> Result<(), ProviderFailure>,
+    ) -> Result<(), ProviderFailure> {
+        let line = String::from_utf8_lossy(line_bytes);
+        let Some(data) = line.trim_end().strip_prefix("data:") else {
+            return Ok(());
+        };
+        let data = data.trim();
+        if data.is_empty() || data == "[DONE]" {
+            return Ok(());
+        }
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            return Ok(());
+        };
+        on_data(&v)
+    }
+
+    fn push(
+        &mut self,
+        chunk: &[u8],
+        on_data: &mut impl FnMut(&Value) -> Result<(), ProviderFailure>,
+    ) -> Result<(), ProviderFailure> {
+        if self.is_sse == Some(false) {
+            self.plain.extend_from_slice(chunk);
+            return Ok(());
+        }
+        self.raw.extend_from_slice(chunk);
+        self.classify(false);
+        if self.is_sse != Some(true) {
+            return Ok(());
+        }
+        while let Some(nl) = self.raw.iter().position(|&b| b == b'\n') {
+            let line_bytes: Vec<u8> = self.raw.drain(..=nl).collect();
+            Self::emit_line(&line_bytes, on_data)?;
+        }
+        Ok(())
+    }
+
+    fn finish(
+        mut self,
+        on_data: &mut impl FnMut(&Value) -> Result<(), ProviderFailure>,
+    ) -> Result<Option<String>, ProviderFailure> {
+        self.classify(true);
+        if self.is_sse == Some(false) {
+            return Ok(Some(String::from_utf8_lossy(&self.plain).into_owned()));
+        }
+        if !self.raw.is_empty() {
+            let tail = std::mem::take(&mut self.raw);
+            Self::emit_line(&tail, on_data)?;
+        }
+        Ok(None)
+    }
+}
+
 /// Read a streamed reply's Server-Sent Events, each `data:` payload to
 /// `on_data`. An endpoint that ignores `stream` and answers with plain JSON
 /// returns that JSON instead.
@@ -414,43 +516,15 @@ pub async fn read_sse(
     mut response: reqwest::Response,
     mut on_data: impl FnMut(&Value) -> Result<(), ProviderFailure> + Send,
 ) -> Result<Option<String>, ProviderFailure> {
-    let mut buf = String::new();
-    let mut plain = String::new();
-    let mut is_sse: Option<bool> = None;
+    let mut parser = SseBuffer::new();
     while let Some(chunk) = response
         .chunk()
         .await
         .map_err(crate::openai::transport_failure)?
     {
-        let piece = String::from_utf8_lossy(&chunk).to_string();
-        if is_sse.is_none() {
-            let t = piece.trim_start();
-            if !t.is_empty() {
-                is_sse =
-                    Some(t.starts_with("data:") || t.starts_with("event:") || t.starts_with(':'));
-            }
-        }
-        if is_sse == Some(false) {
-            plain.push_str(&piece);
-            continue;
-        }
-        buf.push_str(&piece);
-        while let Some(nl) = buf.find('\n') {
-            let line: String = buf.drain(..=nl).collect();
-            let Some(data) = line.trim_end().strip_prefix("data:") else {
-                continue;
-            };
-            let data = data.trim();
-            if data.is_empty() || data == "[DONE]" {
-                continue;
-            }
-            let Ok(v) = serde_json::from_str::<Value>(data) else {
-                continue;
-            };
-            on_data(&v)?;
-        }
+        parser.push(&chunk, &mut on_data)?;
     }
-    Ok((is_sse == Some(false)).then_some(plain))
+    parser.finish(&mut on_data)
 }
 
 fn response_of(text: String, usage: &Value) -> ProviderResponse {
@@ -494,8 +568,20 @@ pub fn reply(text: &str) -> Result<ProviderResponse, ProviderFailure> {
     if !v["output"].is_array() {
         return Err(not_responses());
     }
-    let calls = function_calls(&v);
+    let calls = match function_calls_strict(&v) {
+        Ok(c) => c,
+        Err(_) => {
+            return Err(ProviderFailure::OutputLimit {
+                allowed: None,
+                model_max: None,
+                usage: TokenUsage::from_openai(&v["usage"]),
+            });
+        }
+    };
     if !calls.is_empty() {
+        if v["status"] == "incomplete" {
+            return Err(no_answer(&v, true));
+        }
         return Ok(response_of(
             crate::tools::calls_text(&calls, Value::Null),
             &v["usage"],
@@ -545,6 +631,8 @@ pub struct Stream {
     commentary: Vec<(String, Commentary)>,
     /// Native function calls, as each item finishes.
     calls: Vec<(String, Value)>,
+    /// True if any function call arrived incomplete or with truncated arguments.
+    truncated_call: bool,
 }
 
 #[derive(Default)]
@@ -597,11 +685,11 @@ impl Stream {
                     }
                 }
             }
-            "response.output_item.done" => {
-                if let Some(call) = function_call(&v["item"]) {
-                    self.calls.push(call);
-                }
-            }
+            "response.output_item.done" => match function_call_strict(&v["item"]) {
+                Some(Ok(call)) => self.calls.push(call),
+                Some(Err(_)) => self.truncated_call = true,
+                None => {}
+            },
             "response.completed" | "response.incomplete" => self.done = Some(v["response"].clone()),
             "response.failed" => return Err(failed(&v["response"])),
             "error" => {
@@ -640,13 +728,32 @@ impl Stream {
     pub fn finish(self, sink: &StreamSink) -> Result<ProviderResponse, ProviderFailure> {
         let ended = self.done.is_some();
         let done = self.done.unwrap_or(Value::Null);
+        if self.truncated_call {
+            return Err(ProviderFailure::OutputLimit {
+                allowed: None,
+                model_max: None,
+                usage: TokenUsage::from_openai(&done["usage"]),
+            });
+        }
         // Native function calls are the reply.
         let calls = if self.calls.is_empty() {
-            function_calls(&done)
+            match function_calls_strict(&done) {
+                Ok(c) => c,
+                Err(_) => {
+                    return Err(ProviderFailure::OutputLimit {
+                        allowed: None,
+                        model_max: None,
+                        usage: TokenUsage::from_openai(&done["usage"]),
+                    });
+                }
+            }
         } else {
             self.calls
         };
         if !calls.is_empty() {
+            if done["status"] == "incomplete" {
+                return Err(no_answer(&done, ended));
+            }
             return Ok(response_of(
                 crate::tools::calls_text(&calls, Value::Null),
                 &done["usage"],
@@ -938,5 +1045,48 @@ mod tests {
         let plain = json!({"output":[{"type":"message","content":[{"type":"output_text","text":"a"}]},
             {"type":"message","content":[{"type":"output_text","text":"b"}]}]});
         assert_eq!(reply(&plain.to_string()).unwrap().text, "ab");
+    }
+
+    #[test]
+    fn sse_buffer_preserves_multibyte_utf8_and_trailing_event_without_newline() {
+        let payload = "data: {\"text\":\"hello — 🚀\"}\n\ndata: {\"tail\":true}";
+        let mut parser = SseBuffer::new();
+        let mut events = Vec::new();
+        for b in payload.as_bytes() {
+            parser
+                .push(std::slice::from_ref(b), &mut |v| {
+                    events.push(v.clone());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let plain = parser
+            .finish(&mut |v| {
+                events.push(v.clone());
+                Ok(())
+            })
+            .unwrap();
+        assert!(plain.is_none());
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0]["text"], "hello — 🚀");
+        assert_eq!(events[1]["tail"], true);
+    }
+
+    #[test]
+    fn truncated_function_call_fails_with_output_limit() {
+        let incomplete = json!({
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [{
+                "type": "function_call",
+                "name": "jira_read_issue",
+                "arguments": "{\"key\": \"PAY-",
+                "status": "incomplete"
+            }]
+        });
+        assert!(matches!(
+            reply(&incomplete.to_string()),
+            Err(ProviderFailure::OutputLimit { .. })
+        ));
     }
 }

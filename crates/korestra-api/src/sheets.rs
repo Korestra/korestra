@@ -79,12 +79,7 @@ pub fn slice(
         .collect();
     let citation = match rows.as_slice() {
         [one] => format!("Sheet {}, row {}", grid.name, one["row"]),
-        [first, ..] => format!(
-            "Sheet {}, rows {}–{}",
-            grid.name,
-            first["row"],
-            rows.last().unwrap()["row"]
-        ),
+        [first, .., last] => format!("Sheet {}, rows {}–{}", grid.name, first["row"], last["row"]),
         [] => format!("Sheet {}, no matching rows", grid.name),
     };
     Ok(json!({

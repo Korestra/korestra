@@ -659,15 +659,17 @@ impl ModelService {
         let (prompt_version, template) = self
             .registry
             .get(MEMORY_DOCUMENT_PROMPT_ID, MEMORY_DOCUMENT_PROMPT_VERSION)?;
-        if request
-            .claims
-            .iter()
-            .any(|c| contains_secret_shape(&c.statement))
+        if contains_secret_shape(&request.project_name)
             || contains_secret_shape(&request.description)
             || request
                 .previous
                 .as_deref()
                 .is_some_and(contains_secret_shape)
+            || request.changes.iter().any(|c| contains_secret_shape(c))
+            || request
+                .claims
+                .iter()
+                .any(|c| contains_secret_shape(&c.statement) || contains_secret_shape(&c.kind))
         {
             return Err(GatewayError::SecretInEvidence);
         }
@@ -712,19 +714,23 @@ impl ModelService {
         let (prompt_version, template) = self
             .registry
             .get(MEMORY_UPDATE_PROMPT_ID, MEMORY_UPDATE_PROMPT_VERSION)?;
-        let shown_text = request
+        let section_secret = request
             .sections
             .iter()
             .zip(request.shown.iter().chain(std::iter::repeat(&true)))
-            .filter(|(_, shown)| **shown)
-            .any(|(s, _)| contains_secret_shape(&s.text()));
-        if shown_text
+            .any(|(s, shown)| {
+                contains_secret_shape(&s.heading) || (*shown && contains_secret_shape(&s.text()))
+            });
+        if section_secret
+            || contains_secret_shape(&request.project_name)
             || contains_secret_shape(&request.description)
+            || request.decisions.iter().any(|d| contains_secret_shape(d))
             || request
                 .added
                 .iter()
-                .chain(request.changed.iter().map(|(_, now)| now))
-                .any(|c| contains_secret_shape(&c.statement))
+                .chain(request.changed.iter().flat_map(|(old, now)| [old, now]))
+                .chain(request.withdrawn.iter())
+                .any(|c| contains_secret_shape(&c.statement) || contains_secret_shape(&c.kind))
         {
             return Err(GatewayError::SecretInEvidence);
         }

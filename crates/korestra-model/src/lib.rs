@@ -764,18 +764,16 @@ fn in_force(id: &str, text: &str) -> String {
 }
 
 fn with_lines(id: &str, text: &str, added: &[PromptLine]) -> String {
-    let mut lines: Vec<String> = text
-        .replace("{product}", korestra_domain::PRODUCT)
-        .split('\n')
-        .map(String::from)
-        .collect();
+    let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
     for added in added.iter().filter(|l| l.prompt == id) {
         match lines.iter().position(|t| t.starts_with(added.after)) {
             Some(at) => lines.insert(at + 1, added.line.to_string()),
             None => lines.push(added.line.to_string()),
         }
     }
-    lines.join("\n")
+    lines
+        .join("\n")
+        .replace("{product}", korestra_domain::PRODUCT)
 }
 
 /// One message of an agent conversation: `system`, `user` or `assistant`.
@@ -1132,6 +1130,30 @@ fn default_registry() -> PromptRegistry {
 /// Whether `text` looks like it contains a credential, and so must never be
 /// sent to a model provider (data-policy C3).
 ///
+fn has_prefixed_token(
+    text: &str,
+    prefix: &str,
+    min_body: usize,
+    body_ok: impl Fn(u8) -> bool,
+) -> bool {
+    let bytes = text.as_bytes();
+    let mut from = 0;
+    while let Some(pos) = text[from..].find(prefix) {
+        let start = from + pos;
+        let boundary_ok =
+            start == 0 || !bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'_';
+        let after = start + prefix.len();
+        if boundary_ok {
+            let count = bytes[after..].iter().take_while(|&&b| body_ok(b)).count();
+            if count >= min_body {
+                return true;
+            }
+        }
+        from = after;
+    }
+    false
+}
+
 /// Public because the distiller screens each revision BEFORE batching: one
 /// secret-shaped revision must be skipped on its own rather than refusing
 /// every other revision that happened to share its batch.
@@ -1144,20 +1166,65 @@ pub fn contains_secret_shape(text: &str) -> bool {
         "ghr_",
         "xoxb-",
         "xoxp-",
+        "xoxc-",
+        "xoxd-",
+        "sk-proj-",
+        "sk-ant-",
+        "ATATT",
+        "ya29.",
+        "glpat-",
         "-----BEGIN",
     ] {
         if text.contains(prefix) {
             return true;
         }
     }
-    if (text.contains("AKIA") || text.contains("ASIA")) && text.contains("token") {
+    // AWS access key IDs (`AKIA`/`ASIA` + 16 uppercase alphanumerics) even
+    // without the word "token" nearby.
+    let is_aws_char = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+    if has_prefixed_token(text, "AKIA", 16, is_aws_char)
+        || has_prefixed_token(text, "ASIA", 16, is_aws_char)
+    {
+        return true;
+    }
+    // Generic OpenAI / Stripe `sk-...` and Google `AIza...` keys.
+    let is_tok = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
+    if has_prefixed_token(text, "sk-", 20, is_tok) || has_prefixed_token(text, "AIza", 20, is_tok) {
         return true;
     }
     let lower = text.to_ascii_lowercase();
-    for key in ["password=", "api_key=", "secret=", "bearer "] {
+    for key in ["password=", "api_key=", "secret="] {
         if lower.contains(key) {
             return true;
         }
+    }
+    // Match `bearer <token>` when paired with an Authorization header or a
+    // token-like value, without false-positiving prose like "the bearer of
+    // bad news" or "uses bearer tokens".
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find("bearer ") {
+        let start = from + pos;
+        let after = start + "bearer ".len();
+        let before = lower[..start].trim_end();
+        let is_auth_header =
+            before.ends_with("authorization") || before.ends_with("authorization:");
+        let tok: &str = text[after..]
+            .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
+            .next()
+            .unwrap_or("");
+        let looks_like_token = tok.starts_with("eyJ")
+            || (tok.len() >= 20
+                && tok.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || matches!(b, b'-' | b'_' | b'.' | b'+' | b'/' | b'=')
+                })
+                && tok
+                    .bytes()
+                    .any(|b| b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')));
+        if (is_auth_header && !tok.is_empty()) || looks_like_token {
+            return true;
+        }
+        from = after;
     }
     // Source code writes credentials as object fields rather than `k=v`:
     // `password: 'hunter2'`, `jsonWebTokenKey : "…"`. Flag a credential-ish
@@ -1884,6 +1951,10 @@ pub struct ConflictItem {
     pub valid_from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub valid_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recorded_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3436,7 +3507,7 @@ mod tests {
         let line = PromptLine {
             prompt: "custom-agent",
             after: "How to work:",
-            line: "- An added rule for this test.",
+            line: "- An added {product} rule for this test.",
         };
         let lost = PromptLine {
             prompt: "custom-agent",
@@ -3448,7 +3519,10 @@ mod tests {
             prompt_text!("custom-agent"),
             &[line, lost],
         );
-        assert!(text.contains("How to work:\n- An added rule for this test.\n"));
+        assert!(text.contains(&format!(
+            "How to work:\n- An added {} rule for this test.\n",
+            korestra_domain::PRODUCT
+        )));
         assert!(text.ends_with("\n- A rule with no place."));
         assert!(!text.contains("{product}"));
         assert_eq!(unplaced(vec![line, lost]), vec![lost]);
@@ -3518,9 +3592,59 @@ mod tests {
         assert!(contains_secret_shape("token ghp_abcdef in log"));
         assert!(contains_secret_shape("password=hunter2"));
         assert!(contains_secret_shape("Authorization bearer abc"));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "AKIA", "IOSFODNN7EXAMPLE"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "ASIA", "IOSFODNN7EXAMPLE"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "sk-ant-", "api03-abcdef"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "sk-proj-", "1234567890"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "sk-",
+            "a".repeat(24)
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "AIza",
+            "a".repeat(24)
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "xoxc-", "1234-5678"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "xoxd-", "1234-5678"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "ATATT", "3xFfGF0abcdef"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "ya29.", "a0AfH6SMBx"
+        )));
+        assert!(contains_secret_shape(&format!(
+            "{}{}",
+            "glpat-", "1234567890abcdef"
+        )));
         assert!(!contains_secret_shape(
             "The retry policy allows five attempts."
         ));
+        assert!(!contains_secret_shape(
+            "The bearer of bad news mentioned bearer tokens and task-description."
+        ));
+        assert!(!contains_secret_shape("ASIA-PACIFIC region"));
     }
 
     /// Seen live (deepseek-v4.1-flash in the project agent): a

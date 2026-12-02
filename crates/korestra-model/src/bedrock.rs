@@ -922,10 +922,34 @@ impl BedrockProvider {
             .as_ref()
             .map(|u| crate::TokenUsage::from_bedrock_asked(u, long))
             .unwrap_or_default();
-        let calls: Vec<(String, Value)> = blocks
+        let raw_calls: Vec<(String, String)> = blocks
             .values()
-            .filter_map(|b| Some((b.tool.clone()?, crate::tools::parse_args(&json!(b.input)))))
+            .filter_map(|b| Some((b.tool.clone()?, b.input.clone())))
             .collect();
+        if !raw_calls.is_empty() && matches!(stop.as_deref(), Some("max_tokens" | "length")) {
+            return Err(self.allowance(
+                ProviderFailure::OutputLimit {
+                    allowed: None,
+                    model_max: None,
+                    usage: counted,
+                },
+                body,
+            ));
+        }
+        let mut calls: Vec<(String, Value)> = Vec::with_capacity(raw_calls.len());
+        for (name, input) in raw_calls {
+            let Ok(val) = crate::tools::parse_args_strict(&json!(input)) else {
+                return Err(self.allowance(
+                    ProviderFailure::OutputLimit {
+                        allowed: None,
+                        model_max: None,
+                        usage: counted,
+                    },
+                    body,
+                ));
+            };
+            calls.push((name, val));
+        }
         // Bedrock always ends a reply with `messageStop`: without it the
         // stream was cut, whatever text arrived.
         if let Some(failure) = crate::unfinished(
@@ -1253,14 +1277,39 @@ impl BedrockProvider {
             .and_then(|c| c.as_array())
             .cloned()
             .unwrap_or_default();
-        let calls: Vec<(String, Value)> = blocks
+        let stop = parsed["stopReason"].as_str().unwrap_or("end_turn");
+        let raw_calls: Vec<(String, Value)> = blocks
             .iter()
             .filter_map(|b| {
                 let used = b.get("toolUse")?;
                 let name = used["name"].as_str()?;
-                Some((name.to_string(), crate::tools::parse_args(&used["input"])))
+                Some((name.to_string(), used["input"].clone()))
             })
             .collect();
+        if !raw_calls.is_empty() && matches!(stop, "max_tokens" | "length") {
+            return Err(self.allowance(
+                ProviderFailure::OutputLimit {
+                    allowed: None,
+                    model_max: None,
+                    usage,
+                },
+                body,
+            ));
+        }
+        let mut calls: Vec<(String, Value)> = Vec::with_capacity(raw_calls.len());
+        for (name, input) in raw_calls {
+            let Ok(val) = crate::tools::parse_args_strict(&input) else {
+                return Err(self.allowance(
+                    ProviderFailure::OutputLimit {
+                        allowed: None,
+                        model_max: None,
+                        usage,
+                    },
+                    body,
+                ));
+            };
+            calls.push((name, val));
+        }
         let content = if calls.is_empty() {
             content
         } else {
@@ -1278,7 +1327,6 @@ impl BedrockProvider {
             crate::tools::calls_text(&calls, replay(signed))
         };
         if content.trim().is_empty() {
-            let stop = parsed["stopReason"].as_str().unwrap_or("end_turn");
             let failure =
                 crate::unfinished(Some(stop), false, false, usage, std::time::Instant::now())
                     .unwrap_or(ProviderFailure::Empty);

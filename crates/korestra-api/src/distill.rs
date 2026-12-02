@@ -204,6 +204,17 @@ pub fn revision_text(record: &serde_json::Value) -> Option<String> {
                 out.push('\n');
                 out.push_str(s("description_text"));
             }
+            if let Some(custom) = record.get("custom_fields").and_then(|c| c.as_object()) {
+                for (name, val) in custom {
+                    if let Some(v) = val.as_str().map(str::trim).filter(|v| !v.is_empty()) {
+                        if v.contains('\n') {
+                            out.push_str(&format!("\n{name}:\n{v}"));
+                        } else {
+                            out.push_str(&format!("\n{name}: {v}"));
+                        }
+                    }
+                }
+            }
             if let Some(comments) = record.get("comments").and_then(|c| c.as_array()) {
                 for c in comments {
                     let body = c
@@ -1382,21 +1393,37 @@ pub(crate) async fn queue_statements_with_outcomes(
             }
         }
 
-        let fingerprint = korestra_storage::ReviewRouter::fingerprint(
-            relationship,
-            &crate::review::side_key(&f.side),
-            &crate::review::side_key(&neighbor),
-        );
-        // Idempotent across runs: the same meaning is not queued twice.
+        let cand_key = crate::review::side_key(&f.side);
+        let neigh_key = crate::review::side_key(&neighbor);
+        let (fingerprint, legacy_fps) = if neigh_key.is_empty() {
+            (
+                korestra_storage::ReviewRouter::fingerprint(relationship, &cand_key, &neigh_key),
+                Vec::new(),
+            )
+        } else {
+            // Canonical symmetric ordering so (A, B) and (B, A) produce the
+            // same fingerprint and never queue duplicate reversed conflicts.
+            let (first, second) = if cand_key <= neigh_key {
+                (&cand_key, &neigh_key)
+            } else {
+                (&neigh_key, &cand_key)
+            };
+            let canonical =
+                korestra_storage::ReviewRouter::fingerprint(relationship, first, second);
+            let rev = korestra_storage::ReviewRouter::fingerprint(relationship, second, first);
+            (canonical, vec![rev])
+        };
+        // Idempotent across runs: the same meaning (in either order) is not queued twice.
         let already: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM proposals
           WHERE tenant_id = $1 AND project_id = $2 AND status = 'open'
-            AND payload->>'fingerprint' = $3
+            AND (payload->>'fingerprint' = $3 OR payload->>'fingerprint' = ANY($4))
           LIMIT 1",
         )
         .bind(tenant)
         .bind(project)
         .bind(&fingerprint)
+        .bind(&legacy_fps)
         .fetch_optional(pool)
         .await?;
         if already.is_some() {
@@ -1646,9 +1673,10 @@ mod tests {
         );
         assert!(results.contains("Tokens expire hourly."), "{results}");
         assert!(results.contains("Order service"), "{results}");
+        // Raw AWS key in `summary` is stripped on its own while `PAY-7` stays readable.
         assert!(
-            !results.contains("PAY-7"),
-            "a shape across fields: that result goes whole"
+            results.contains("PAY-7") && !results.contains("AKIAIOSFODNN7EXAMPLE"),
+            "{results}"
         );
         assert!(!messages[2].content.contains("abc"));
         assert_eq!(messages[3].content, "NOTICE: 3% used");

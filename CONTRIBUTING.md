@@ -5,7 +5,7 @@ pull requests against `main`.
 
 ## Building and testing
 
-You need the Rust toolchain that `rust-toolchain.toml` names, Node 22 and
+You need the Rust toolchain that `rust-toolchain.toml` names, Node 26 and
 PostgreSQL 18 (`initdb`, `pg_ctl` and `postgres` on the `PATH`, or under
 `/usr/lib/postgresql/18/bin`). The tests start their own throwaway clusters on
 free ports; they never touch a database you run.

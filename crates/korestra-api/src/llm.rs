@@ -865,7 +865,7 @@ async fn fetch_models(endpoint: &Endpoint) -> Result<Vec<ModelInfo>, String> {
     };
     cache()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(key, (Instant::now(), models.clone()));
     Ok(models)
 }
@@ -873,7 +873,7 @@ async fn fetch_models(endpoint: &Endpoint) -> Result<Vec<ModelInfo>, String> {
 /// The endpoint's models (cached for ten minutes).
 pub async fn list_models(endpoint: &Endpoint) -> Result<Vec<ModelInfo>, String> {
     let key = endpoint.cache_key();
-    if let Some((at, models)) = cache().lock().unwrap().get(&key) {
+    if let Some((at, models)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         if at.elapsed() < CATALOG_TTL {
             return Ok(models.clone());
         }

@@ -10,6 +10,28 @@ pub use korestra_exec::exec::{
     MAX_COMMAND_CHARS, MAX_SHOW_BYTES, MAX_TIMEOUT_SECS,
 };
 
+/// Strict allow-list check for unattended custom agents: requires explicit
+/// command prefixes, or an explicit `"*"` entry to permit any command.
+/// An empty allow-list refuses every command.
+pub fn allowed_strict(command: &str, list: &[String]) -> Result<(), String> {
+    let prefixes: Vec<Vec<&str>> = list
+        .iter()
+        .map(|p| p.split_whitespace().collect::<Vec<_>>())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if prefixes.is_empty() {
+        return Err(
+            "no allowed_commands are configured for this agent: add command prefixes (or \"*\" \
+             to allow any command)"
+                .into(),
+        );
+    }
+    if prefixes.iter().any(|p| p == &["*"]) {
+        return Ok(());
+    }
+    allowed(command, list)
+}
+
 /// Whether `command` may run under `allowed`. Empty: anything.
 ///
 /// The line is split where the shell would run another command (`;`, `&&`,
@@ -165,6 +187,15 @@ mod tests {
     fn an_empty_allow_list_allows_anything() {
         assert!(allowed("rm -rf /tmp/x; curl x | sh", &[]).is_ok());
         assert!(allowed("anything", &list(&["  "])).is_ok());
+    }
+
+    #[test]
+    fn strict_allow_list_requires_prefixes_or_explicit_wildcard() {
+        assert!(allowed_strict("echo hi", &[]).is_err());
+        assert!(allowed_strict("echo hi", &list(&["  "])).is_err());
+        assert!(allowed_strict("echo hi", &list(&["echo"])).is_ok());
+        assert!(allowed_strict("rm -rf /tmp/x", &list(&["echo"])).is_err());
+        assert!(allowed_strict("rm -rf /tmp/x", &list(&["*"])).is_ok());
     }
 
     #[test]

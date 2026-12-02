@@ -394,6 +394,12 @@ fn labels(prompt: &str) -> String {
         .and_then(|r| r.split("\n\nPAIRS_DATA:").next())
         .and_then(|r| serde_json::from_str(r).ok())
         .unwrap_or_default();
+    let candidates: Vec<Value> = prompt
+        .split("CANDIDATES_DATA:")
+        .nth(1)
+        .and_then(|s| s.split("RELATED_DATA:").next())
+        .and_then(|r| serde_json::from_str(r.trim()).ok())
+        .unwrap_or_default();
     let pairs: Vec<Value> = prompt
         .split("PAIRS_DATA:")
         .nth(1)
@@ -402,13 +408,20 @@ fn labels(prompt: &str) -> String {
     let comparisons: Vec<Value> = pairs
         .iter()
         .map(|p| {
+            let cand_stmt = candidates
+                .iter()
+                .find(|c| c["id"] == p["candidate_id"])
+                .and_then(|c| c["statement"].as_str())
+                .unwrap_or("");
             let statement = related
                 .iter()
                 .find(|r| r["id"] == p["related_id"])
                 .and_then(|r| r["statement"].as_str())
                 .unwrap_or("");
+            let conflicts = statement.contains("hourly")
+                || (cand_stmt == "Refunds are reconciled hourly." && statement.contains("nightly"));
             json!({"candidate_id": p["candidate_id"], "related_id": p["related_id"],
-                   "relationship": if statement.contains("hourly") { "contradiction" } else { "elaboration" },
+                   "relationship": if conflicts { "contradiction" } else { "elaboration" },
                    "scope_comparison": "", "time_comparison": "", "reason": "",
                    "missing_information": [], "reviewer_question": ""})
         })

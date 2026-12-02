@@ -8,7 +8,7 @@ decide.
 
 ## Quick start: one person
 
-You need PostgreSQL, the Rust toolchain that `rust-toolchain.toml` names, Node 22
+You need PostgreSQL, the Rust toolchain that `rust-toolchain.toml` names, Node 26
 to build the web app once, a model endpoint (any OpenAI-compatible endpoint, or
 Amazon Bedrock), and a login for each source you want read.
 

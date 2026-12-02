@@ -234,12 +234,19 @@ export function withProject(path: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}project=${encodeURIComponent(project)}`
 }
 
-async function postJson(path: string, body: unknown, session?: string | null): Promise<Response> {
-  const headers = new Headers({ 'content-type': 'application/json' })
+async function postJson(
+  path: string,
+  body: unknown,
+  session?: string | null,
+  extraHeaders?: Record<string, string>,
+): Promise<Response> {
+  const headers = new Headers({ 'content-type': 'application/json', ...extraHeaders })
   const s = session === undefined ? getStoredSession() : session
   if (s && s !== 'cookie') headers.set('x-korestra-session', s)
   return fetch(path, { method: 'POST', headers, body: JSON.stringify(body), credentials: 'include' })
 }
+
+const COOKIE_TRANSPORT = { 'x-korestra-session-transport': 'cookie' }
 
 /** What a failed account request says, in words. */
 export async function problemOf(res: Response): Promise<string> {
@@ -253,10 +260,10 @@ export async function problemOf(res: Response): Promise<string> {
 
 /** Shared mode: sign in with an email and a password. */
 export async function signInWithPassword(email: string, password: string): Promise<void> {
-  const res = await postJson('/api/v1/auth/login', { email, password }, null)
+  const res = await postJson('/api/v1/auth/login', { email, password }, null, COOKIE_TRANSPORT)
   if (!res.ok) throw new Error(await problemOf(res))
   const body = await res.json()
-  storeSharedSession(body.session)
+  storeSharedSession(body.session ?? 'cookie')
 }
 
 /** Shared mode, when the server allows it: a new account. */
@@ -267,9 +274,9 @@ export async function signUp(body: {
   /** What fields another package adds to sign-up hold. */
   [more: string]: string | undefined
 }): Promise<void> {
-  const res = await postJson('/api/v1/auth/signup', body, null)
+  const res = await postJson('/api/v1/auth/signup', body, null, COOKIE_TRANSPORT)
   if (!res.ok) throw new Error(await problemOf(res))
-  storeSharedSession((await res.json()).session)
+  storeSharedSession((await res.json()).session ?? 'cookie')
 }
 
 /** The first administrator, while nobody has an account: the setup code
@@ -281,9 +288,9 @@ export async function setUp(body: {
   name?: string
   org_name?: string
 }): Promise<void> {
-  const res = await postJson('/api/v1/auth/setup', body, null)
+  const res = await postJson('/api/v1/auth/setup', body, null, COOKIE_TRANSPORT)
   if (!res.ok) throw new Error(await problemOf(res))
-  storeSharedSession((await res.json()).session)
+  storeSharedSession((await res.json()).session ?? 'cookie')
 }
 
 /** Accept an invitation, as the signed-in account or as a new one. */
@@ -291,9 +298,14 @@ export async function acceptInvite(
   token: string,
   body: { email?: string; password?: string; name?: string },
 ): Promise<void> {
-  const res = await postJson(`/api/v1/auth/invite/${encodeURIComponent(token)}/accept`, body)
+  const res = await postJson(
+    `/api/v1/auth/invite/${encodeURIComponent(token)}/accept`,
+    body,
+    undefined,
+    COOKIE_TRANSPORT,
+  )
   if (!res.ok) throw new Error(await problemOf(res))
-  storeSharedSession((await res.json()).session)
+  storeSharedSession((await res.json()).session ?? 'cookie')
 }
 
 /** Choose a new password with a reset link. */

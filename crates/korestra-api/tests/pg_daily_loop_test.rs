@@ -43,16 +43,29 @@ async fn a_changed_conclusion_is_a_conflict_that_needs_an_explicit_answer() {
         .await;
     let text = "Change of plan: orders move to MySQL from next sprint.";
     let rev = w.slack(text).await;
-    // The model words the subject and predicate differently in case only.
-    let model = ModelService::with_fixture_output(extraction(vec![claim(
-        "c1",
-        "orders database",
-        "Engine",
-        "MySQL",
-        "Orders move to MySQL from next sprint.",
-        rev,
-        "orders move to MySQL from next sprint",
-    )]));
+    // The model words the subject and predicate differently in case only;
+    // structural pairs now go to the conflict classifier instead of bypassing it.
+    let model = ModelService::new(
+        Box::new(Scripted {
+            extraction: extraction(vec![claim(
+                "c1",
+                "orders database",
+                "Engine",
+                "MySQL",
+                "Orders move to MySQL from next sprint.",
+                rev,
+                "orders move to MySQL from next sprint",
+            )]),
+            conflict: json!({"schema_version":"conflict-classification-v1","comparisons":[
+                {"candidate_id":"K1","related_id":"N1","relationship":"contradiction",
+                 "scope_comparison":"same database","time_comparison":"unresolved",
+                 "reason":"Orders database engine is PostgreSQL vs MySQL.",
+                 "missing_information":[],"reviewer_question":"Is Orders database PostgreSQL or MySQL?"}]})
+            .to_string(),
+            prompts: Arc::new(Mutex::new(Vec::new())),
+        }),
+        u64::MAX,
+    );
     let report = distill_project(
         &w.pg.pool,
         &w.evidence,
@@ -288,26 +301,38 @@ async fn two_contradicting_new_statements_are_not_both_approvable() {
     let r2 = w
         .slack("Correction: the public API rate limit is 500 requests per minute.")
         .await;
-    let model = ModelService::with_fixture_output(extraction(vec![
-        claim(
-            "c1",
-            "public API rate limit",
-            "limit",
-            "100/min",
-            "The public API rate limit is 100 requests per minute.",
-            r1,
-            "the public API rate limit is 100 requests per minute",
-        ),
-        claim(
-            "c2",
-            "public API rate limit",
-            "limit",
-            "500/min",
-            "The public API rate limit is 500 requests per minute.",
-            r2,
-            "the public API rate limit is 500 requests per minute",
-        ),
-    ]));
+    let model = ModelService::new(
+        Box::new(Scripted {
+            extraction: extraction(vec![
+                claim(
+                    "c1",
+                    "public API rate limit",
+                    "limit",
+                    "100/min",
+                    "The public API rate limit is 100 requests per minute.",
+                    r1,
+                    "the public API rate limit is 100 requests per minute",
+                ),
+                claim(
+                    "c2",
+                    "public API rate limit",
+                    "limit",
+                    "500/min",
+                    "The public API rate limit is 500 requests per minute.",
+                    r2,
+                    "the public API rate limit is 500 requests per minute",
+                ),
+            ]),
+            conflict: json!({"schema_version":"conflict-classification-v1","comparisons":[
+                {"candidate_id":"K1","related_id":"N1","relationship":"contradiction",
+                 "scope_comparison":"same public API","time_comparison":"same",
+                 "reason":"100 requests/min contradicts 500 requests/min.",
+                 "missing_information":[],"reviewer_question":"Is the rate limit 100/min or 500/min?"}]})
+            .to_string(),
+            prompts: Arc::new(Mutex::new(Vec::new())),
+        }),
+        u64::MAX,
+    );
     let report = distill_project(
         &w.pg.pool,
         &w.evidence,

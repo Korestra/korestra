@@ -730,7 +730,7 @@ pub async fn run_command_showing(
             crate::commands::MAX_COMMAND_CHARS
         ));
     }
-    crate::commands::allowed(command, &spec.allowed)?;
+    crate::commands::allowed_strict(command, &spec.allowed)?;
     let cs = crate::commands::CommandSpec {
         command: command.to_string(),
         cwd: cwd.map(str::to_string).filter(|c| !c.trim().is_empty()),
@@ -798,7 +798,9 @@ impl ChatCommands {
                 instructions: String::new(),
                 tags: vec![crate::exec_place::PLAIN_TAG.to_string()],
                 commands: true,
-                allowed: vec![],
+                // Chat commands already passed the project's chat allow-list
+                // and explicit per-command human approval before reaching `run_command`.
+                allowed: vec!["*".into()],
                 max_calls: 0,
                 variables: globals.values,
                 secret_names: globals.secret,
@@ -3197,7 +3199,7 @@ pub fn propose_agent_tool() -> String {
 const PROPOSE_AGENT_TOOL: &str = "\
 - propose_agent {\"name\": \"short name\", \"description\": \"one line\", \"instructions\": \"the agent's job, \
 where to look and how, what it may run, what its answer must contain\", \"tags\": [\"{tags}, optional\"], \
-\"commands\": true, \"allowed_commands\": [\"command prefixes it may run, optional\"], \
+\"commands\": true, \"allowed_commands\": [\"command prefixes it may run, or \\\"*\\\" for any command\"], \
 \"variables\": [{\"name\": \"DEPLOY_HOST\", \"secret\": false, \"value\": \"staging.example.com (optional)\"}], \
 \"max_calls\": 40, \"model\": \"optional\", \"effort\": \"optional\"}: PROPOSE a custom agent built from this \
 conversation, only when the person asks for an agent. A variable's value only when the person gave it; one \

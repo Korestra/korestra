@@ -837,6 +837,9 @@ const TOOL_LABELS: Record<string, string> = {
   run_command: 'Ran a command',
   ask_question: 'Asked you a question',
   propose_agent: 'Proposed a custom agent',
+  give_feedback: 'Recorded feedback',
+  list_feedback: 'Listed open feedback',
+  resolve_feedback: 'Resolved feedback',
 }
 
 /** "Searched memory" → "Searching memory", for a step still running. */

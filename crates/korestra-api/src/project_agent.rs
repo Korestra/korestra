@@ -320,10 +320,57 @@ fn clear_old_results(
         .filter(|m| m.role == "assistant")
     {
         if m.content.chars().count() > OLD_CALL_CHARS {
-            m.content = truncate(&m.content, OLD_CALL_CHARS);
+            m.content = compact_old_tool_call(&m.content, OLD_CALL_CHARS);
         }
     }
     Some((before, tokens_of(messages), cleared))
+}
+
+/// Shrink an old assistant `tool_calls` message while keeping valid JSON and
+/// preserving any Bedrock signed `replay` blocks intact.
+fn compact_old_tool_call(content: &str, max_chars: usize) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(content.trim()) {
+        if v.get("type").and_then(Value::as_str) == Some("tool_calls") {
+            let replay = v.get("replay").cloned();
+            let mut calls = v.get("calls").cloned().unwrap_or_else(|| json!([]));
+            if let Some(arr) = calls.as_array_mut() {
+                let n = arr.len().max(1);
+                let per_arg = (max_chars / (n * 2)).clamp(32, 160);
+                for call in arr.iter_mut() {
+                    if let Some(args) = call.get_mut("args") {
+                        compact_json_strings(args, per_arg);
+                    }
+                }
+            }
+            let mut out = json!({"type": "tool_calls", "calls": calls});
+            if let Some(r) = replay.filter(|r| !r.is_null()) {
+                out["replay"] = r;
+            }
+            if let Ok(s) = serde_json::to_string(&out) {
+                return s;
+            }
+        }
+    }
+    truncate(content, max_chars)
+}
+
+fn compact_json_strings(val: &mut Value, max_chars: usize) {
+    match val {
+        Value::String(s) if s.chars().count() > max_chars => {
+            *s = truncate(s, max_chars);
+        }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                compact_json_strings(item, max_chars);
+            }
+        }
+        Value::Object(map) => {
+            for (_, v) in map.iter_mut() {
+                compact_json_strings(v, max_chars);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// One tool result as it stays once cleared: whole when short, else its
@@ -795,6 +842,7 @@ impl<'t, 'a> Run<'t, 'a> {
                     | "ignore"
                     | "save_notes"
                     | "give_feedback"
+                    | "resolve_feedback"
                     | "learn"
                     | "watch_source"
                     | "unwatch_source"
@@ -1590,6 +1638,11 @@ impl<'t, 'a> Run<'t, 'a> {
     /// Feedback for the owner.
     async fn give_feedback(&mut self, call: &ToolCall) -> Result<Value, String> {
         use crate::agent_feedback as fb;
+        let resolve_id = arg(call, &["id", "feedback_id"]);
+        let resolve_status = arg(call, &["status", "resolve"]);
+        if !resolve_id.is_empty() && !resolve_status.is_empty() {
+            return self.resolve_feedback(call).await;
+        }
         let kind = fb::normal_kind(&arg(call, &["kind", "type"]))?;
         let finding = kind == "finding";
         let (given, cap) = if finding {
@@ -1608,7 +1661,7 @@ impl<'t, 'a> Run<'t, 'a> {
             });
         }
         let items = self.agent.feedback_items(&fb::item_ids(&call.args));
-        let times = fb::give(
+        let (id, times) = fb::give(
             self.pool,
             *self.context.tenant_id.as_uuid(),
             self.project,
@@ -1623,8 +1676,37 @@ impl<'t, 'a> Run<'t, 'a> {
         if finding {
             self.report.findings += 1;
         }
-        Ok(json!({"recorded": true, "times": times,
+        Ok(json!({"id": id, "recorded": true, "times": times,
                   "outcome": if times > 1 { format!("given {times} times") } else { "recorded".into() }}))
+    }
+
+    async fn list_feedback(&self, call: &ToolCall) -> Result<Value, String> {
+        let kind = arg(call, &["kind", "type"]);
+        let items = crate::agent_feedback::list_open(
+            self.pool,
+            *self.context.tenant_id.as_uuid(),
+            self.project,
+            if kind.is_empty() { None } else { Some(&kind) },
+        )
+        .await?;
+        Ok(json!({"feedback": items, "open": items.len()}))
+    }
+
+    async fn resolve_feedback(&self, call: &ToolCall) -> Result<Value, String> {
+        let raw_id = arg(call, &["id", "feedback_id"]);
+        let id = Uuid::parse_str(raw_id.trim())
+            .map_err(|_| format!("{raw_id:?} is not a valid feedback uuid"))?;
+        let status = arg(call, &["status", "resolve"]);
+        let status = if status.is_empty() { "done" } else { &status };
+        crate::agent_feedback::resolve(
+            self.pool,
+            *self.context.tenant_id.as_uuid(),
+            self.project,
+            id,
+            status,
+            None,
+        )
+        .await
     }
 
     /// The places it watches: `watch_source`,
@@ -1847,12 +1929,37 @@ impl<'t, 'a> Run<'t, 'a> {
         let kind = {
             let k = arg(call, &["kind", "type"]).to_lowercase();
             if k.is_empty() {
-                "decision".to_string()
+                // Omitted kind never silently escalates to a binding decision.
+                "assumption".to_string()
             } else if KINDS.contains(&k.as_str()) {
                 k
             } else {
                 return Err(format!("kind must be one of {}", KINDS.join(", ")));
             }
+        };
+        let modality = {
+            let m = arg(call, &["modality"]).to_lowercase();
+            match m.as_str() {
+                "asserted" | "tentative" => m,
+                "" => match kind.as_str() {
+                    "assumption" | "proposal" => "tentative".to_string(),
+                    _ => "asserted".to_string(),
+                },
+                _ => return Err("modality must be \"asserted\" or \"tentative\"".into()),
+            }
+        };
+        let scope = call.args.get("scope").and_then(|v| match v {
+            Value::Object(map) if !map.is_empty() => Some(Value::Object(map.clone())),
+            Value::String(s) if !s.trim().is_empty() => Some(json!({"label": s.trim()})),
+            _ => None,
+        });
+        let valid_from = {
+            let v = arg(call, &["valid_from"]);
+            (!v.is_empty()).then_some(v)
+        };
+        let valid_to = {
+            let v = arg(call, &["valid_to"]);
+            (!v.is_empty()).then_some(v)
         };
         let refs = self.checked_evidence(call).await?;
         // A relative time stays in the source's words; a date worked out
@@ -1919,12 +2026,12 @@ impl<'t, 'a> Run<'t, 'a> {
                 object_value: value,
                 statement,
                 kind,
-                modality: "asserted".into(),
+                modality,
                 evidence: refs,
                 claim_id: None,
-                scope: None,
-                valid_from: None,
-                valid_to: None,
+                scope,
+                valid_from,
+                valid_to,
                 time_words: time.words,
                 resolved_date: time.date,
                 date_basis: time.basis,
@@ -2502,6 +2609,8 @@ impl<'t, 'a> Run<'t, 'a> {
             }
             "propose_memory" => self.propose_memory(call).await,
             "give_feedback" => self.give_feedback(call).await,
+            "list_feedback" => self.list_feedback(call).await,
+            "resolve_feedback" => self.resolve_feedback(call).await,
             "learn" => self.learn(call).await,
             "watch_source" | "unwatch_source" | "list_watched_sources" => {
                 self.watch_tool(call).await
@@ -3115,7 +3224,8 @@ async fn run_locked(
     if !feedback.is_empty() {
         system.push_str(
             "FEEDBACK YOU GAVE BEFORE, still open with the owner (give it again only if it still \
-             holds; do not reword it):\n",
+             holds; do not reword it; if you re-checked it and it is fixed or no longer holds, \
+             close it with resolve_feedback):\n",
         );
         for line in &feedback {
             system.push_str(&format!("{line}\n"));
@@ -4590,6 +4700,8 @@ mod tests {
                 "propose_loop",
                 "close_loop",
                 "give_feedback",
+                "list_feedback",
+                "resolve_feedback",
                 "learn",
                 "watch_source",
                 "unwatch_source",

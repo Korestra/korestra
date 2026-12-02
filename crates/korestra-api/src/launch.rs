@@ -142,7 +142,7 @@ fn validate(config: &LauncherConfig) -> Result<SocketAddr, LaunchError> {
              login. Start it with --mode shared, or restore the pre-cutover backup.",
         ));
     }
-    let addr: SocketAddr = format!("127.0.0.1:{}", config.port).parse().unwrap();
+    let addr: SocketAddr = SocketAddr::from(([127, 0, 0, 1], config.port));
     guard::validate_local_bind(addr, &config.mode).map_err(LaunchError::Policy)?;
     Ok(addr)
 }

@@ -13,7 +13,7 @@ ENV CARGO_TARGET_DIR=/build/target
 RUN rm -f rust-toolchain.toml \
  && cargo build --release --locked -p korestra
 
-FROM node:22-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 WORKDIR /web
 COPY apps/web ./apps/web
 RUN cd apps/web && npm ci && npm run build

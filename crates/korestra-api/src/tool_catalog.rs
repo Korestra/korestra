@@ -956,6 +956,24 @@ pub const CATALOG: &[ToolSpec] = &[
         switchable: false,
         used_by: BOTH,
     },
+    ToolSpec {
+        name: "list_feedback",
+        group: "korestra",
+        summary: "List open findings and feedback for this project with their ids.",
+        how: "",
+        params: &[],
+        switchable: false,
+        used_by: BOTH,
+    },
+    ToolSpec {
+        name: "resolve_feedback",
+        group: "korestra",
+        summary: "Close an open finding or feedback item once re-checked as done or dismissed.",
+        how: "",
+        params: &[],
+        switchable: false,
+        used_by: BOTH,
+    },
     // ----------------------------------------------------------- the agent
     ToolSpec {
         name: "store_reference",

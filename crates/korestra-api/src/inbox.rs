@@ -467,9 +467,10 @@ fn item_json(section: Section, r: &Row0) -> Value {
         "relationship": p.relationship,
         "conflict": section == Section::Conflict,
         "candidate": p.candidate,
-        // A compatible statement is shown beside the one it holds with.
+        // A compatible statement is shown beside the one it holds with
+        // (both in local Compatible and shared-mode Waiting sections).
         "neighbor": match (&p.beside, section) {
-            (Some(b), Section::Compatible) => b,
+            (Some(b), Section::Compatible | Section::Waiting) => b,
             _ => &p.neighbor,
         },
         "neighbor_proposal_id": p.neighbor_proposal_id,
@@ -629,7 +630,10 @@ pub async fn get_inbox(
             Section::Compatible => "compatible",
             Section::FromKorestra => "from_korestra",
         };
-        sections.get_mut(key).unwrap().push(item_json(*section, r));
+        sections
+            .entry(key)
+            .or_default()
+            .push(item_json(*section, r));
     }
     name_sources(&pool, &caller, project_id, &mut sections)
         .await

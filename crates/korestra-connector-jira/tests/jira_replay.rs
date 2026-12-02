@@ -16,7 +16,7 @@ fn json(s: &str) -> Value {
 }
 
 fn issue_path(key: &str) -> String {
-    format!("/rest/api/3/issue/{key}?fields=summary,description,status,issuetype,created,updated,reporter,assignee,labels,components,comment")
+    format!("/rest/api/3/issue/{key}?expand=names")
 }
 
 fn changelog_path(key: &str, start: usize) -> String {
@@ -296,4 +296,145 @@ async fn an_item_level_gap_does_not_block_the_project() {
             .any(|g| matches!(g, korestra_connectors::Gap::ListingIncomplete { .. })),
         "one issue's changelog must not block the project: {gaps:?}"
     );
+}
+
+#[tokio::test]
+async fn observe_issue_extracts_named_custom_fields_and_updates_hash() {
+    let cm_issue = serde_json::json!({
+        "key": "CM-42",
+        "names": {
+            "customfield_10100": "Pre-maintenance Tasks",
+            "customfield_10101": "Maintenance Tasks",
+            "customfield_10102": "Rollback Tasks",
+            "customfield_10103": "Customer Notification Required",
+            "customfield_10104": "Requested Begin Date",
+            "customfield_10105": "Peer Review Status",
+            "customfield_10106": "Peer Reviewer",
+            "customfield_10107": "Affected Services",
+            "customfield_10108": "Empty Field",
+            "customfield_10109": "Rank",
+            "customfield_10110": "Region",
+            "customfield_10111": "Development"
+        },
+        "fields": {
+            "project": {"key": "CM"},
+            "summary": "Upgrade primary database",
+            "description": {
+                "type": "doc",
+                "version": 1,
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Planned upgrade"}]}]
+            },
+            "status": {"name": "Scheduled", "statusCategory": {"name": "In Progress"}},
+            "issuetype": {"name": "Change"},
+            "created": "2026-10-01T08:00:00.000+0000",
+            "updated": "2026-10-01T09:00:00.000+0000",
+            "labels": ["change"],
+            "components": [],
+            "comment": {"total": 0, "comments": []},
+            "customfield_10100": {
+                "type": "doc",
+                "version": 1,
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Take snapshot before cutover."}]}]
+            },
+            "customfield_10101": "Run migration script v4",
+            "customfield_10102": {
+                "type": "doc",
+                "version": 1,
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Restore snapshot."}]}]
+            },
+            "customfield_10103": {"value": "Yes"},
+            "customfield_10104": "2026-10-05T02:00:00.000+0000",
+            "customfield_10105": {"value": "Approved"},
+            "customfield_10106": {"displayName": "Priya Patel", "accountId": "acc-9"},
+            "customfield_10107": [{"value": "Billing"}, {"value": "Checkout"}],
+            "customfield_10108": null,
+            "customfield_10109": "0|hzzzzz:",
+            "customfield_10110": {"value": "EU", "child": {"value": "Frankfurt"}},
+            "customfield_10111": "{summary={pullrequest={overall={count=1}}}}"
+        }
+    });
+    let t = ReplayTransport::new()
+        .on(&issue_path("CM-42"), 200, cm_issue.clone())
+        .on(
+            &changelog_path("CM-42", 0),
+            200,
+            serde_json::json!({"total": 0, "values": []}),
+        );
+    let c = connector(t, vec!["CM"]);
+    let issue = c.observe_issue("CM-42", None).await.unwrap();
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Pre-maintenance Tasks")
+            .map(String::as_str),
+        Some("Take snapshot before cutover.")
+    );
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Maintenance Tasks")
+            .map(String::as_str),
+        Some("Run migration script v4")
+    );
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Rollback Tasks")
+            .map(String::as_str),
+        Some("Restore snapshot.")
+    );
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Customer Notification Required")
+            .map(String::as_str),
+        Some("Yes")
+    );
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Requested Begin Date")
+            .map(String::as_str),
+        Some("2026-10-05T02:00:00.000+0000")
+    );
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Peer Review Status")
+            .map(String::as_str),
+        Some("Approved")
+    );
+    assert_eq!(
+        issue.custom_fields.get("Peer Reviewer").map(String::as_str),
+        Some("Priya Patel")
+    );
+    assert_eq!(
+        issue
+            .custom_fields
+            .get("Affected Services")
+            .map(String::as_str),
+        Some("Billing, Checkout")
+    );
+    assert_eq!(
+        issue.custom_fields.get("Region").map(String::as_str),
+        Some("EU - Frankfurt")
+    );
+    assert!(!issue.custom_fields.contains_key("Empty Field"));
+    assert!(!issue.custom_fields.contains_key("Rank"));
+    assert!(!issue.custom_fields.contains_key("Development"));
+
+    // Editing a custom field changes content_hash and native_version.
+    let mut edited = cm_issue;
+    edited["fields"]["customfield_10105"] = serde_json::json!({"value": "Pending"});
+    let t2 = ReplayTransport::new()
+        .on(&issue_path("CM-42"), 200, edited)
+        .on(
+            &changelog_path("CM-42", 0),
+            200,
+            serde_json::json!({"total": 0, "values": []}),
+        );
+    let c2 = connector(t2, vec!["CM"]);
+    let issue2 = c2.observe_issue("CM-42", None).await.unwrap();
+    assert_ne!(issue.content_hash, issue2.content_hash);
+    assert_ne!(issue.native_version, issue2.native_version);
 }

@@ -515,7 +515,14 @@ fn split_results(content: &str, n: usize) -> Vec<String> {
         .strip_prefix(RESULTS)
         .map(|r| r.strip_prefix(':').unwrap_or(r).trim_start())
         .unwrap_or(content);
-    if let Some(Ok(Value::Array(items))) = serde_json::Deserializer::from_str(body)
+    let json_body = if body.starts_with('(') {
+        body.find("):")
+            .map(|idx| body[idx + 2..].trim_start())
+            .unwrap_or(body)
+    } else {
+        body
+    };
+    if let Some(Ok(Value::Array(items))) = serde_json::Deserializer::from_str(json_body)
         .into_iter::<Value>()
         .next()
     {
@@ -551,17 +558,24 @@ pub fn calls_text(calls: &[(String, Value)], replay: Value) -> String {
     v.to_string()
 }
 
-/// A call's arguments as a provider sent them (a JSON string, usually).
-pub fn parse_args(raw: &Value) -> Value {
+/// Parse a call's arguments strictly: returns `Err` if non-empty arguments
+/// are truncated or not a JSON object.
+pub fn parse_args_strict(raw: &Value) -> Result<Value, &'static str> {
     match raw {
-        Value::String(s) if s.trim().is_empty() => json!({}),
+        Value::Null => Ok(json!({})),
+        Value::String(s) if s.trim().is_empty() => Ok(json!({})),
         Value::String(s) => serde_json::from_str::<Value>(s)
             .ok()
             .filter(Value::is_object)
-            .unwrap_or_else(|| json!({})),
-        Value::Object(_) => raw.clone(),
-        _ => json!({}),
+            .ok_or("truncated or invalid JSON tool arguments"),
+        Value::Object(_) => Ok(raw.clone()),
+        _ => Err("tool arguments must be a JSON object"),
     }
+}
+
+/// A call's arguments as a provider sent them (a JSON string, usually).
+pub fn parse_args(raw: &Value) -> Value {
+    parse_args_strict(raw).unwrap_or_else(|_| json!({}))
 }
 
 /// Whether a provider's refusal is about tools.

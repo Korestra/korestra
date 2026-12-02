@@ -64,11 +64,12 @@ async fn live_jira_read_only_observation_is_deterministic() {
 
     for issue in &issues {
         println!(
-            "LIVE issue {} status={} type={:?} updated={} comments={}/{} changelog={} complete={} uncertain={} native_version={}",
+            "LIVE issue {} status={} type={:?} updated={} custom_fields={:?} comments={}/{} changelog={} complete={} uncertain={} native_version={}",
             issue.key,
             issue.status_name,
             issue.issue_type,
             issue.updated,
+            issue.custom_fields,
             issue.comments.len(),
             issue.comment_total,
             issue.changelog.len(),

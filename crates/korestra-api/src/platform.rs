@@ -1079,7 +1079,12 @@ pub fn err(status: StatusCode, code: &str, detail: impl Into<String>) -> ApiErro
 }
 
 pub fn internal(e: impl std::fmt::Display) -> ApiError {
-    err(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string())
+    tracing::error!(error = %e, "platform internal error");
+    err(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "internal server error",
+    )
 }
 
 pub fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -1149,7 +1154,14 @@ pub fn with_session_cookie(
     mut body: Value,
     token: &str,
 ) -> Response {
-    body["session"] = json!(token);
+    // Browser sign-in requests cookie-only transport so the raw session token
+    // never enters JavaScript memory; API/CLI clients without the header still
+    // receive `session` in JSON.
+    let cookie_only = header(headers, "x-korestra-session-transport")
+        .is_some_and(|v| v.eq_ignore_ascii_case("cookie"));
+    if !cookie_only {
+        body["session"] = json!(token);
+    }
     let mut res = (status, Json(body)).into_response();
     let secure = request_is_https(&p.public_base(), headers);
     if let Ok(value) = axum::http::HeaderValue::from_str(&session_cookie(

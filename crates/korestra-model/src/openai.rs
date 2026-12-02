@@ -497,14 +497,39 @@ impl OpenAiCompatProvider {
         }
         let _ = thinking;
         let (total_tokens, usage) = usage_of(usage_seen.as_ref(), long);
-        let calls: Vec<(String, serde_json::Value)> = calls
+        let raw_calls: Vec<(String, String)> = calls
             .into_values()
             .filter(|(name, _)| !name.is_empty())
-            .map(|(name, args)| (name, crate::tools::parse_args(&serde_json::json!(args))))
             .collect();
-        if !calls.is_empty() {
+        if !raw_calls.is_empty() {
+            if matches!(finish.as_deref(), Some("length" | "max_tokens")) {
+                return Err(ProviderFailure::OutputLimit {
+                    allowed: None,
+                    model_max: None,
+                    usage,
+                }
+                .with_allowance(
+                    self.options.max_output_tokens,
+                    self.options.model_max_output,
+                ));
+            }
+            let mut parsed_calls = Vec::with_capacity(raw_calls.len());
+            for (name, args) in raw_calls {
+                let Ok(val) = crate::tools::parse_args_strict(&serde_json::json!(args)) else {
+                    return Err(ProviderFailure::OutputLimit {
+                        allowed: None,
+                        model_max: None,
+                        usage,
+                    }
+                    .with_allowance(
+                        self.options.max_output_tokens,
+                        self.options.model_max_output,
+                    ));
+                };
+                parsed_calls.push((name, val));
+            }
             return Ok(ProviderResponse {
-                text: crate::tools::calls_text(&calls, serde_json::Value::Null),
+                text: crate::tools::calls_text(&parsed_calls, serde_json::Value::Null),
                 cost_micros: total_tokens.unwrap_or(0).saturating_mul(100),
                 total_tokens,
                 usage,
@@ -596,18 +621,19 @@ impl OpenAiCompatProvider {
                             continue;
                         }
                     }
-                    // Native tools refused (the search tool is dropped
-                    // first): remembered, and the gateway asks with them
-                    // as text.
-                    if tools.is_some() && !asked.web && crate::tools::names_tools(&detail) {
-                        crate::tools::remember_refusal(
-                            &self.config.base_url,
-                            &self.config.model,
-                            &detail,
-                        );
-                        return Err(crate::tools::refusal(&detail));
-                    }
+                    // Drop optional features before permanently refusing native tools:
+                    // an unrelated 400 that happens to mention "tool"/"function"
+                    // (e.g. temperature or reasoning effort incompatible with tools)
+                    // should not blacklist native tools for the process.
                     if !asked.drop_for(&detail) {
+                        if tools.is_some() && !asked.web && crate::tools::names_tools(&detail) {
+                            crate::tools::remember_refusal(
+                                &self.config.base_url,
+                                &self.config.model,
+                                &detail,
+                            );
+                            return Err(crate::tools::refusal(&detail));
+                        }
                         return Err(ProviderFailure::Rejected(400, detail));
                     }
                 }
@@ -781,14 +807,19 @@ fn replay_chat_reasoning(text: &str, sink: &StreamSink) {
 }
 
 /// Chat Completions `tool_calls` as (name, arguments).
-fn native_calls(list: &[serde_json::Value]) -> Vec<(String, serde_json::Value)> {
-    list.iter()
-        .filter_map(|c| {
-            let f = &c["function"];
-            let name = f["name"].as_str().filter(|n| !n.is_empty())?;
-            Some((name.to_string(), crate::tools::parse_args(&f["arguments"])))
-        })
-        .collect()
+fn native_calls_strict(
+    list: &[serde_json::Value],
+) -> Result<Vec<(String, serde_json::Value)>, &'static str> {
+    let mut out = Vec::new();
+    for c in list {
+        let f = &c["function"];
+        let Some(name) = f["name"].as_str().filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let args = crate::tools::parse_args_strict(&f["arguments"])?;
+        out.push((name.to_string(), args));
+    }
+    Ok(out)
 }
 
 /// A whole Chat Completions answer.
@@ -797,19 +828,35 @@ fn chat_reply(text: &str, long: bool) -> Result<ProviderResponse, ProviderFailur
         .map_err(|e| ProviderFailure::Disconnected(format!("unreadable reply: {e}")))?;
     let (total_tokens, usage) = usage_of(parsed.usage.as_ref(), long);
     let first = parsed.choices.first();
+    let finish = first.and_then(|c| c.finish_reason.as_deref());
     // Native tool calls are the reply, in Korestra's own call format.
-    let calls = first
+    if let Some(raw_calls) = first
         .and_then(|c| c.message.as_ref())
         .and_then(|m| m.tool_calls.as_deref())
-        .map(native_calls)
-        .unwrap_or_default();
-    if !calls.is_empty() {
-        return Ok(ProviderResponse {
-            text: crate::tools::calls_text(&calls, serde_json::Value::Null),
-            cost_micros: total_tokens.unwrap_or(0).saturating_mul(100),
-            total_tokens,
-            usage,
-        });
+        .filter(|l| !l.is_empty())
+    {
+        if matches!(finish, Some("length" | "max_tokens")) {
+            return Err(ProviderFailure::OutputLimit {
+                allowed: None,
+                model_max: None,
+                usage,
+            });
+        }
+        let Ok(calls) = native_calls_strict(raw_calls) else {
+            return Err(ProviderFailure::OutputLimit {
+                allowed: None,
+                model_max: None,
+                usage,
+            });
+        };
+        if !calls.is_empty() {
+            return Ok(ProviderResponse {
+                text: crate::tools::calls_text(&calls, serde_json::Value::Null),
+                cost_micros: total_tokens.unwrap_or(0).saturating_mul(100),
+                total_tokens,
+                usage,
+            });
+        }
     }
     let content = first
         .and_then(|c| c.message.as_ref())

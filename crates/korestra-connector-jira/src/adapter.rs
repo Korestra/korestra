@@ -21,8 +21,8 @@ use serde_json::Value;
 use crate::adf::adf_to_text;
 use crate::client::{encode_path_segment, JiraClient, JiraError};
 use crate::model::{
-    author_label, comment_removal_gaps, content_hash, diff_comments, native_version, JiraComment,
-    JiraIssue, JiraProject, PROVIDER,
+    author_label, comment_removal_gaps, content_hash_with_custom, diff_comments, native_version,
+    JiraComment, JiraIssue, JiraProject, PROVIDER,
 };
 
 pub const MAX_ISSUES_PER_PROJECT: usize = 500;
@@ -146,18 +146,16 @@ impl<T: HttpTransportAlias> JiraConnector<T> {
         Ok(out)
     }
 
-    /// Fetch and normalize one issue, including comments and changelog.
+    /// Fetch and normalize one issue, including comments, custom fields and changelog.
     /// `previous_comment_ids` enables deleted-comment detection.
     pub async fn observe_issue(
         &self,
         key: &str,
         previous_comment_ids: Option<&[String]>,
     ) -> Result<JiraIssue, ConnectorError> {
-        let fields = "summary,description,status,issuetype,created,updated,reporter,assignee,labels,components,comment";
         let path = format!(
-            "/rest/api/3/issue/{}?fields={}",
+            "/rest/api/3/issue/{}?expand=names",
             encode_path_segment(key),
-            fields
         );
         let body = self
             .client
@@ -165,6 +163,7 @@ impl<T: HttpTransportAlias> JiraConnector<T> {
             .await
             .map_err(|e| map_jira_error("observe_issue", e))?;
         let f = body.get("fields").cloned().unwrap_or(Value::Null);
+        let custom_fields = extract_custom_fields(&f, body.get("names"));
         let project_key = body
             .get("fields")
             .and_then(|f| f.get("project"))
@@ -332,7 +331,7 @@ impl<T: HttpTransportAlias> JiraConnector<T> {
             })
             .unwrap_or_default();
 
-        let hash = content_hash(
+        let hash = content_hash_with_custom(
             &summary,
             &adf.text,
             &status_name,
@@ -340,6 +339,7 @@ impl<T: HttpTransportAlias> JiraConnector<T> {
             &updated,
             &comments,
             &changelog,
+            &custom_fields,
         );
         let description_uncertain = adf.is_uncertain();
         Ok(JiraIssue {
@@ -357,6 +357,7 @@ impl<T: HttpTransportAlias> JiraConnector<T> {
             assignee: f.get("assignee").and_then(author_label),
             labels,
             components,
+            custom_fields,
             comments,
             comment_total,
             changelog,
@@ -502,6 +503,119 @@ fn string_array(fields: &Value, name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Extract non-empty `customfield_*` values using human-readable field names
+/// from Jira's `expand=names` map when present.
+fn extract_custom_fields(fields: &Value, names: Option<&Value>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Some(map) = fields.as_object() else {
+        return out;
+    };
+    let names_map = names.and_then(|n| n.as_object());
+    let mut pairs: Vec<(&String, &Value)> = map
+        .iter()
+        .filter(|(k, _)| k.starts_with("customfield_"))
+        .collect();
+    pairs.sort_by_key(|(a, _)| *a);
+    for (field_id, val) in pairs {
+        let display_name = names_map
+            .and_then(|m| m.get(field_id))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(field_id.as_str());
+        if matches!(display_name, "Rank" | "Development") {
+            continue;
+        }
+        let Some(rendered) = format_custom_value(val) else {
+            continue;
+        };
+        if rendered.starts_with("{summary={") {
+            continue;
+        }
+        let key = if out.contains_key(display_name) {
+            format!("{display_name} ({field_id})")
+        } else {
+            display_name.to_string()
+        };
+        out.insert(key, rendered);
+    }
+    out
+}
+
+fn format_custom_value(val: &Value) -> Option<String> {
+    match val {
+        Value::Null => None,
+        Value::Bool(b) => Some(b.to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        Value::Array(arr) => {
+            let parts: Vec<String> = arr.iter().filter_map(format_custom_value).collect();
+            if parts.is_empty() {
+                None
+            } else if parts.iter().any(|p| p.contains('\n')) {
+                Some(parts.join("\n"))
+            } else {
+                Some(parts.join(", "))
+            }
+        }
+        Value::Object(obj) => {
+            // Jira Cloud rich-text fields use Atlassian Document Format (ADF).
+            if obj.get("type").and_then(|t| t.as_str()) == Some("doc")
+                && obj.get("content").is_some()
+            {
+                let text = adf_to_text(val).text;
+                let trimmed = text.trim();
+                return if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                };
+            }
+            // Skip opaque Jira SLA timer blobs.
+            if obj.contains_key("ongoingCycle") || obj.contains_key("completedCycles") {
+                return None;
+            }
+            // Single-select, radio, or cascading select option.
+            if let Some(v) = obj.get("value").and_then(|v| v.as_str()).map(str::trim) {
+                if !v.is_empty() {
+                    if let Some(child) = obj
+                        .get("child")
+                        .and_then(|c| c.get("value"))
+                        .and_then(|c| c.as_str())
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                    {
+                        return Some(format!("{v} - {child}"));
+                    }
+                    return Some(v.to_string());
+                }
+            }
+            // User picker.
+            if let Some(who) = author_label(val) {
+                if !who.trim().is_empty() {
+                    return Some(who);
+                }
+            }
+            // Sprint, version, group, priority, asset, linked issue, etc.
+            for k in ["name", "title", "label", "text", "key"] {
+                if let Some(s) = obj.get(k).and_then(|v| v.as_str()).map(str::trim) {
+                    if !s.is_empty() {
+                        return Some(s.to_string());
+                    }
+                }
+            }
+            None
+        }
+    }
+}
+
 fn parse_changelog_entry(entry: &Value) -> crate::model::JiraChangelogEntry {
     crate::model::JiraChangelogEntry {
         id: entry
@@ -578,6 +692,7 @@ pub fn issue_to_item(
         "assignee": issue.assignee,
         "labels": issue.labels,
         "components": issue.components,
+        "custom_fields": issue.custom_fields,
         "updated": issue.updated,
         "comments": issue.comments,
         "comment_total": issue.comment_total,

@@ -471,3 +471,102 @@ async fn chat_gives_feedback_in_local_mode_and_not_in_a_shared_organization() {
     std::fs::remove_dir_all(&f.dir).ok();
     f.pg.pool.close().await;
 }
+
+#[tokio::test]
+async fn agent_and_chat_can_list_and_resolve_open_feedback() {
+    let f = fixture().await;
+    // Seed two open feedback rows: one finding and one access need.
+    let (finding_id, _) = korestra_api::agent_feedback::give(
+        &f.pg.pool,
+        *f.ctx.tenant_id.as_uuid(),
+        *f.project.as_uuid(),
+        korestra_api::agent_feedback::Giver::Run(Uuid::new_v4()),
+        "finding",
+        "PR #7 routes bulk enquiries to the regional desk.",
+        "acme/api PR #7",
+        vec![],
+    )
+    .await
+    .unwrap();
+    let (access_id, _) = korestra_api::agent_feedback::give(
+        &f.pg.pool,
+        *f.ctx.tenant_id.as_uuid(),
+        *f.project.as_uuid(),
+        korestra_api::agent_feedback::Giver::Run(Uuid::new_v4()),
+        "access",
+        "Need read access to acme/billing.",
+        "acme/billing",
+        vec![],
+    )
+    .await
+    .unwrap();
+
+    // Project agent sees IDs under FEEDBACK YOU GAVE BEFORE and resolves the finding.
+    fn agent_resolves_finding(prompt: &str) -> String {
+        match steps_so_far(prompt) {
+            0 => {
+                let id = prompt
+                    .lines()
+                    .find(|l| l.contains("[finding]"))
+                    .and_then(|l| l.trim().strip_prefix("- "))
+                    .and_then(|l| l.split_whitespace().next())
+                    .unwrap_or("")
+                    .to_string();
+                tools(json!([
+                    {"tool": "resolve_feedback", "args": {"id": id, "status": "done", "reason": "Merged fix"}}
+                ]))
+            }
+            _ => tools(json!([{"tool": "finish", "args": {"summary": "checked"}}])),
+        }
+    }
+    let (svc, prompts) = model(agent_resolves_finding);
+    let report = run(&f, &svc, options(false)).await;
+    assert_eq!(report.status, "done", "{report:?}");
+    let first = prompts.lock().unwrap()[0].clone();
+    assert!(
+        first.contains(&finding_id.to_string()),
+        "open feedback lines include ids: {first}"
+    );
+    assert!(first.contains("- resolve_feedback {"));
+    let resolved = results_of(&prompts.lock().unwrap()[1], "resolve_feedback");
+    assert_eq!(resolved[0]["resolved"], true, "{resolved:?}");
+    assert_eq!(resolved[0]["status"], "done", "{resolved:?}");
+
+    // Chat in local mode lists remaining open feedback and dismisses the access item.
+    fn chat_lists_and_dismisses(prompt: &str) -> String {
+        match steps_so_far(prompt) {
+            0 => tools(json!([{"tool": "list_feedback", "args": {}}])),
+            1 => {
+                let id = results_of(prompt, "list_feedback")[0]["feedback"][0]["id"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                tools(json!([
+                    {"tool": "resolve_feedback", "args": {"id": id, "status": "dismissed"}}
+                ]))
+            }
+            _ => answer(json!([{"text": "Closed.", "citation_ids": []}])),
+        }
+    }
+    let (svc, prompts) = model(chat_lists_and_dismisses);
+    let live = FakeLive::default();
+    let mut local = turn(&f, Some((&svc, "fake")), Some(&live), None);
+    local.feedback_chat = Some(Uuid::new_v4());
+    chat_turn(local, &input("Re-check open feedback"))
+        .await
+        .unwrap();
+    let sent = prompts.lock().unwrap().clone();
+    let listed = results_of(&sent[1], "list_feedback");
+    assert_eq!(listed[0]["open"], 1, "{listed:?}");
+    assert_eq!(listed[0]["feedback"][0]["id"], json!(access_id));
+    let closed = results_of(&sent[2], "resolve_feedback");
+    assert_eq!(closed[0]["resolved"], true, "{closed:?}");
+    assert_eq!(closed[0]["status"], "dismissed", "{closed:?}");
+
+    let body = feedback(&f).await;
+    assert_eq!(body["open"], 0, "{body}");
+    assert_eq!(body["findings"], 0, "{body}");
+
+    std::fs::remove_dir_all(&f.dir).ok();
+    f.pg.pool.close().await;
+}

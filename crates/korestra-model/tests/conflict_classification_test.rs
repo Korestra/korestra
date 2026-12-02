@@ -19,6 +19,8 @@ fn item(id: &str, status: &str, statement: &str) -> ConflictItem {
         scope: None,
         valid_from: None,
         valid_to: None,
+        source: None,
+        recorded_at: None,
     }
 }
 

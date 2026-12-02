@@ -4,6 +4,8 @@
 //! source `updated` timestamp with a content hash so two different revisions
 //! that share a timestamp cannot be collapsed into one claim.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use korestra_connectors::Gap;
 use serde::{Deserialize, Serialize};
@@ -68,6 +70,8 @@ pub struct JiraIssue {
     pub assignee: Option<String>,
     pub labels: Vec<String>,
     pub components: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom_fields: BTreeMap<String, String>,
     pub comments: Vec<JiraComment>,
     pub comment_total: u64,
     pub changelog: Vec<JiraChangelogEntry>,
@@ -92,7 +96,30 @@ pub fn content_hash(
     comments: &[JiraComment],
     changelog: &[JiraChangelogEntry],
 ) -> String {
-    let canonical = serde_json::json!({
+    content_hash_with_custom(
+        summary,
+        description_text,
+        status_name,
+        issue_type,
+        updated,
+        comments,
+        changelog,
+        &BTreeMap::new(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn content_hash_with_custom(
+    summary: &str,
+    description_text: &str,
+    status_name: &str,
+    issue_type: Option<&str>,
+    updated: &str,
+    comments: &[JiraComment],
+    changelog: &[JiraChangelogEntry],
+    custom_fields: &BTreeMap<String, String>,
+) -> String {
+    let mut canonical = serde_json::json!({
         "summary": summary,
         "description": description_text,
         "status": status_name,
@@ -104,6 +131,9 @@ pub fn content_hash(
         })).collect::<Vec<_>>(),
         "changelog_ids": changelog.iter().map(|e| e.id.clone()).collect::<Vec<_>>(),
     });
+    if !custom_fields.is_empty() {
+        canonical["custom_fields"] = serde_json::json!(custom_fields);
+    }
     let mut hasher = Sha256::new();
     hasher.update(canonical.to_string().as_bytes());
     hex::encode(hasher.finalize())

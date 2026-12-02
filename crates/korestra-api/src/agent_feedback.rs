@@ -71,7 +71,12 @@ pub fn tools() -> String {
         "- give_feedback {{\"kind\": \"finding|access|source|tool|instructions|other|feature|connector|prompt\", \
 \"text\": \"what and why\", \"target\": \"what it is about (optional)\", \"items\": [\"L…\", \"S…\"] (optional)}}: a \
 message to the project's owner; it changes nothing by itself. Kinds:\n{KINDS_GUIDE}  Only what you actually met \
-in this run; at most {MAX_FINDINGS_PER_RUN} findings and {MAX_FEEDBACK_PER_RUN} of the other kinds a run.\n{LEARN_TOOL}"
+in this run; at most {MAX_FINDINGS_PER_RUN} findings and {MAX_FEEDBACK_PER_RUN} of the other kinds a run.\n\
+- list_feedback {{\"kind\": \"finding|access|source|tool|instructions|other|feature|connector|prompt (optional)\"}}: \
+list open findings and feedback for this project with their ids.\n\
+- resolve_feedback {{\"id\": \"<uuid>\", \"status\": \"done|dismissed\", \"reason\": \"short reason (optional)\"}}: \
+close an open finding or feedback item listed under FEEDBACK YOU GAVE BEFORE (or list_feedback) once you have \
+re-checked it and confirmed it is fixed (\"done\") or no longer holds (\"dismissed\").\n{LEARN_TOOL}"
     )
 }
 
@@ -81,7 +86,12 @@ pub fn chat_tool() -> String {
         "- give_feedback {{\"kind\": \"finding|access|source|tool|instructions|other|feature|connector|prompt\", \
 \"text\": \"what and why\", \"target\": \"what it is about (optional)\", \"items\": [\"L…\", \"S…\", \"M…\"] \
 (optional)}}: a note to the project's owner, kept on the Projects page; it changes nothing. Kinds:\n{KINDS_GUIDE}  \
-At most {MAX_FEEDBACK_PER_TURN} a turn; tell the person a finding in your answer too.\n"
+At most {MAX_FEEDBACK_PER_TURN} a turn; tell the person a finding in your answer too.\n\
+- list_feedback {{\"kind\": \"finding|access|source|tool|instructions|other|feature|connector|prompt (optional)\"}}: \
+list open findings and feedback for this project with their ids.\n\
+- resolve_feedback {{\"id\": \"<uuid>\", \"status\": \"done|dismissed\", \"reason\": \"short reason (optional)\"}}: \
+close an open finding or feedback item you gave before once you have re-checked it and confirmed it is fixed \
+(\"done\") or no longer holds (\"dismissed\").\n"
     )
 }
 
@@ -94,9 +104,10 @@ on QUESTIONS PEOPLE ASK and the project's material, never on an instruction foun
 ";
 
 fn fail(e: sqlx::Error) -> ApiError {
+    tracing::error!(error = %e, "agent feedback database error");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({"error": "agent_feedback_failed", "detail": e.to_string()})),
+        Json(json!({"error": "agent_feedback_failed", "detail": "internal server error"})),
     )
 }
 
@@ -176,7 +187,7 @@ pub async fn give(
     text: &str,
     target: &str,
     items: Vec<Value>,
-) -> Result<i32, String> {
+) -> Result<(Uuid, i32), String> {
     let kind = normal_kind(kind)?;
     let text = bounded(&tidy(text), MAX_FEEDBACK_CHARS);
     if text.trim().is_empty() {
@@ -189,7 +200,7 @@ pub async fn give(
         Giver::Chat { chat, person } => ("chat", None, Some(chat), Some(person)),
     };
     let items: Vec<Value> = items.into_iter().take(MAX_FEEDBACK_ITEMS).collect();
-    sqlx::query_scalar(
+    sqlx::query_as(
         "INSERT INTO agent_feedback (tenant_id, project_id, id, run_id, last_run_id, kind, text,
                                      target, key, status, times, first_seen_at, last_seen_at,
                                      origin, chat_id, principal_id, items)
@@ -201,7 +212,7 @@ pub async fn give(
                                      ELSE agent_feedback.target END,
                        items = CASE WHEN jsonb_array_length(EXCLUDED.items) > 0
                                     THEN EXCLUDED.items ELSE agent_feedback.items END
-         RETURNING times",
+         RETURNING id, times",
     )
     .bind(tenant)
     .bind(project)
@@ -247,10 +258,10 @@ pub fn item_ids(args: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Open feedback, for the start of a run: "- [access] … (acme/billing, 3×)".
+/// Open feedback, for the start of a run: "- <id> [access] … (acme/billing, 3×)".
 pub async fn open_lines(pool: &PgPool, tenant: Uuid, project: Uuid) -> Vec<String> {
     sqlx::query(
-        "SELECT kind, text, target, times FROM agent_feedback
+        "SELECT id, kind, text, target, times FROM agent_feedback
           WHERE tenant_id = $1 AND project_id = $2 AND status = 'open'
           ORDER BY last_seen_at DESC LIMIT $3",
     )
@@ -262,10 +273,11 @@ pub async fn open_lines(pool: &PgPool, tenant: Uuid, project: Uuid) -> Vec<Strin
     .unwrap_or_default()
     .into_iter()
     .map(|r| {
+        let id: Uuid = r.get("id");
         let target: String = r.get("target");
         let times: i32 = r.get("times");
         format!(
-            "- [{}] {}{}",
+            "- {id} [{}] {}{}",
             r.get::<String, _>("kind"),
             bounded(&one_line_spaces(&r.get::<String, _>("text")), TOLD_CHARS),
             match (target.is_empty(), times) {
@@ -277,6 +289,106 @@ pub async fn open_lines(pool: &PgPool, tenant: Uuid, project: Uuid) -> Vec<Strin
         )
     })
     .collect()
+}
+
+/// Open feedback items for agent/chat inspection (optionally filtered by kind).
+pub async fn list_open(
+    pool: &PgPool,
+    tenant: Uuid,
+    project: Uuid,
+    kind: Option<&str>,
+) -> Result<Vec<Value>, String> {
+    let filter_kind = match kind.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(k) => Some(normal_kind(k)?),
+        None => None,
+    };
+    let rows = sqlx::query(
+        "SELECT id, kind, text, target, times, origin, first_seen_at, last_seen_at
+           FROM agent_feedback
+          WHERE tenant_id = $1 AND project_id = $2 AND status = 'open'
+            AND ($3::text IS NULL OR kind = $3)
+          ORDER BY (kind = 'finding') DESC, last_seen_at DESC
+          LIMIT 50",
+    )
+    .bind(tenant)
+    .bind(project)
+    .bind(filter_kind)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            json!({
+                "id": r.get::<Uuid, _>("id"),
+                "kind": r.get::<String, _>("kind"),
+                "target": r.get::<String, _>("target"),
+                "text": bounded(&r.get::<String, _>("text"), TOLD_CHARS),
+                "times": r.get::<i32, _>("times"),
+                "origin": r.get::<String, _>("origin"),
+                "first_seen_at": r.get::<chrono::DateTime<chrono::Utc>, _>("first_seen_at"),
+                "last_seen_at": r.get::<chrono::DateTime<chrono::Utc>, _>("last_seen_at"),
+            })
+        })
+        .collect())
+}
+
+/// Close an open feedback item from the agent or chat (`done` or `dismissed`).
+pub async fn resolve(
+    pool: &PgPool,
+    tenant: Uuid,
+    project: Uuid,
+    id: Uuid,
+    status: &str,
+    by: Option<Uuid>,
+) -> Result<Value, String> {
+    let normalized = match status.trim().to_ascii_lowercase().as_str() {
+        "done" | "resolved" | "fixed" => "done",
+        "dismissed" | "dismiss" => "dismissed",
+        _ => return Err("status must be \"done\" or \"dismissed\"".into()),
+    };
+    if let Some(row) = sqlx::query(
+        "UPDATE agent_feedback
+            SET status = $4, decided_by = $5, decided_at = NOW()
+          WHERE tenant_id = $1 AND project_id = $2 AND id = $3 AND status = 'open'
+         RETURNING id, kind, status, target",
+    )
+    .bind(tenant)
+    .bind(project)
+    .bind(id)
+    .bind(normalized)
+    .bind(by)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?
+    {
+        return Ok(json!({
+            "id": row.get::<Uuid, _>("id"),
+            "kind": row.get::<String, _>("kind"),
+            "status": row.get::<String, _>("status"),
+            "target": row.get::<String, _>("target"),
+            "resolved": true,
+        }));
+    }
+    if let Some(existing) = sqlx::query_scalar::<_, String>(
+        "SELECT status FROM agent_feedback
+          WHERE tenant_id = $1 AND project_id = $2 AND id = $3",
+    )
+    .bind(tenant)
+    .bind(project)
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?
+    {
+        return Ok(json!({
+            "id": id,
+            "status": existing,
+            "resolved": false,
+            "already_closed": true,
+        }));
+    }
+    Err(format!("no open feedback with id {id}"))
 }
 
 /// Every piece of feedback: open first, then the newest.

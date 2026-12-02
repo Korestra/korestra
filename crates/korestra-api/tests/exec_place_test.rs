@@ -19,7 +19,7 @@ fn spec(tags: &[&str]) -> RunSpec {
         instructions: String::new(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
         commands: true,
-        allowed: vec![],
+        allowed: vec!["*".into()],
         max_calls: 1,
         variables: Default::default(),
         secret_names: Default::default(),

@@ -60,8 +60,8 @@ enum Finding {
     /// Compatible or about something else.
     Unrelated,
     /// Both hold, each in its own scope (the model's `scoped_variation`):
-    /// not a disagreement to ask about.
-    Scoped,
+    /// not a disagreement to ask about. Carries the classifier's scope/reason notes.
+    Scoped { notes: Vec<String> },
     Conflict {
         label: &'static str,
         notes: Vec<String>,
@@ -316,6 +316,14 @@ fn same_structure(a: &ClaimSide, b: &ClaimSide) -> bool {
         && !is_category(&a.predicate)
 }
 
+/// Lexical Jaccard similarity between two statements' content words.
+fn lexical_overlap(a_words: &BTreeSet<String>, b: &ClaimSide) -> (usize, f32) {
+    let b_words = content_words(b);
+    let shared = a_words.intersection(&b_words).count();
+    let union = a_words.union(&b_words).count().max(1);
+    (shared, shared as f32 / union as f32)
+}
+
 /// How strongly two statements look like they are about the same thing, or
 /// `None` when they do not.
 fn relatedness(a: &ClaimSide, a_words: &BTreeSet<String>, b: &ClaimSide) -> Option<f32> {
@@ -323,13 +331,10 @@ fn relatedness(a: &ClaimSide, a_words: &BTreeSet<String>, b: &ClaimSide) -> Opti
     if !sa.is_empty() && sa == sb {
         return Some(1.0);
     }
-    let b_words = content_words(b);
-    let shared = a_words.intersection(&b_words).count();
+    let (shared, score) = lexical_overlap(a_words, b);
     if shared < 2 {
         return None;
     }
-    let union = a_words.union(&b_words).count().max(1);
-    let score = shared as f32 / union as f32;
     (score >= 0.2).then_some(score)
 }
 
@@ -426,49 +431,173 @@ fn structural(
     }
 }
 
-/// The comparison's own ids (`K1`, `N2`) in words a person reads: they mean
-/// nothing outside the call that used them.
-fn readable(text: &str, related_pending: bool) -> String {
+/// The comparison's own ids (exact `candidate_id` / `related_id`, e.g. `K1`, `N2`)
+/// in words a person reads: they mean nothing outside the call that used them.
+/// Only the exact ids of this pair are replaced so technical tokens like `K8` or
+/// `N1` (when comparing other ids) are never corrupted.
+fn readable(text: &str, candidate_id: &str, related_id: &str, related_pending: bool) -> String {
     let chars: Vec<char> = text.trim().chars().collect();
+    let cand: Vec<char> = candidate_id.chars().collect();
+    let rel: Vec<char> = related_id.chars().collect();
+    let matches_at = |pos: usize, tok: &[char]| -> bool {
+        if tok.is_empty() || pos + tok.len() > chars.len() {
+            return false;
+        }
+        let starts = pos == 0 || !chars[pos - 1].is_alphanumeric();
+        let ends = pos + tok.len() == chars.len() || !chars[pos + tok.len()].is_alphanumeric();
+        starts && ends && chars[pos..pos + tok.len()] == *tok
+    };
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
-        let c = chars[i];
-        let starts_word = i == 0 || !chars[i - 1].is_alphanumeric();
-        if (c == 'K' || c == 'N') && starts_word {
-            let mut j = i + 1;
-            while j < chars.len() && chars[j].is_ascii_digit() {
-                j += 1;
-            }
-            let ends_word = j == chars.len() || !chars[j].is_alphanumeric();
-            if j > i + 1 && ends_word {
-                // "K1's" reads "the new statement's".
-                out.push_str(match (c, related_pending) {
-                    ('K', _) => "the new statement",
-                    (_, true) => "the other statement",
-                    (_, false) => "the recorded statement",
-                });
-                i = j;
-                continue;
-            }
+        if matches_at(i, &cand) {
+            out.push_str("the new statement");
+            i += cand.len();
+            continue;
         }
-        out.push(c);
+        if matches_at(i, &rel) {
+            out.push_str(if related_pending {
+                "the other statement"
+            } else {
+                "the recorded statement"
+            });
+            i += rel.len();
+            continue;
+        }
+        out.push(chars[i]);
         i += 1;
     }
     out
+}
+
+/// Generic meta-words that can appear in `scope_comparison` without naming an
+/// actual scope present in either statement or its quotes.
+const SCOPE_META_WORDS: &[&str] = &[
+    "scope",
+    "scopes",
+    "scoped",
+    "different",
+    "distinct",
+    "separate",
+    "statement",
+    "statements",
+    "candidate",
+    "related",
+    "both",
+    "hold",
+    "holds",
+    "apply",
+    "applies",
+    "compatible",
+    "other",
+    "new",
+    "recorded",
+    "same",
+    "versus",
+    "vs",
+    "each",
+    "own",
+    "context",
+    "contexts",
+];
+
+fn side_scope_corpus(side: &ClaimSide) -> BTreeSet<String> {
+    let mut text = format!(
+        "{} {} {} {}",
+        side.subject,
+        side.predicate,
+        side.statement,
+        side.scope
+            .as_ref()
+            .map(std::string::ToString::to_string)
+            .unwrap_or_default()
+    );
+    for ev in &side.evidence {
+        text.push(' ');
+        text.push_str(&ev.quote);
+        text.push(' ');
+        text.push_str(&ev.locator);
+    }
+    norm(&text)
+        .split(' ')
+        .filter(|w| w.chars().count() >= 2 && !STOPWORDS.contains(w))
+        .map(stem)
+        .collect()
+}
+
+/// Verify that a classifier's `scope_comparison` names a concrete scope
+/// grounded in at least one of the two statements or their quotes.
+fn scope_grounded(
+    scope_comparison: &str,
+    candidate_id: &str,
+    related_id: &str,
+    candidate: &ClaimSide,
+    related: &ClaimSide,
+) -> bool {
+    let trimmed = scope_comparison.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let cid = candidate_id.to_lowercase();
+    let rid = related_id.to_lowercase();
+    let scope_words: Vec<String> = norm(trimmed)
+        .split(' ')
+        .filter(|w| {
+            w.chars().count() >= 2
+                && *w != cid
+                && *w != rid
+                && !STOPWORDS.contains(w)
+                && !SCOPE_META_WORDS.contains(w)
+        })
+        .map(stem)
+        .collect();
+    if scope_words.is_empty() {
+        return false;
+    }
+    let corpus_a = side_scope_corpus(candidate);
+    let corpus_b = side_scope_corpus(related);
+    scope_words
+        .iter()
+        .any(|w| corpus_a.contains(w) || corpus_b.contains(w))
 }
 
 /// Unknowns shown with a conflict: the few that would decide it (a conflict
 /// came with five, in nine bullets).
 const MAX_UNKNOWNS: usize = 2;
 
-fn model_finding(c: &korestra_model::ConflictComparison, related_pending: bool) -> Finding {
+fn model_finding(
+    c: &korestra_model::ConflictComparison,
+    candidate: &ClaimSide,
+    related: &ClaimSide,
+    related_pending: bool,
+) -> Finding {
+    let words = |t: &str| readable(t, &c.candidate_id, &c.related_id, related_pending);
     let label = match c.relationship.as_str() {
         "duplicate" | "corroboration" => return Finding::Same,
         "unrelated" | "elaboration" => return Finding::Unrelated,
-        // Both hold, each in its own scope — by the model's own definition
-        // not a disagreement.
-        "scoped_variation" => return Finding::Scoped,
+        // Both hold, each in its own scope — only auto-compatible when the
+        // classifier names a scope grounded in the statements or their quotes.
+        "scoped_variation" => {
+            if scope_grounded(
+                &c.scope_comparison,
+                &c.candidate_id,
+                &c.related_id,
+                candidate,
+                related,
+            ) {
+                let mut notes = Vec::new();
+                let scope_text = words(&c.scope_comparison);
+                if !scope_text.is_empty() {
+                    notes.push(format!("Scope: {scope_text}"));
+                }
+                let reason_text = words(&c.reason);
+                if !reason_text.is_empty() && !reason_text.eq_ignore_ascii_case(&scope_text) {
+                    notes.push(format!("Why: {reason_text}"));
+                }
+                return Finding::Scoped { notes };
+            }
+            "scoped_variation"
+        }
         "historical_transition" => "historical_transition",
         "possible_supersession" => "possible_supersession",
         "contradiction" => "contradiction",
@@ -477,7 +606,6 @@ fn model_finding(c: &korestra_model::ConflictComparison, related_pending: bool) 
         // tell how. Shown, never assumed compatible.
         _ => "possible_supersession",
     };
-    let words = |t: &str| readable(t, related_pending);
     let mut notes = Vec::new();
     if !c.reason.trim().is_empty() {
         notes.push(format!("Why this is flagged: {}", words(&c.reason)));
@@ -526,12 +654,23 @@ fn severity(label: &str) -> u8 {
     }
 }
 
-const MAX_RELATED_PER_CLAIM: usize = 3;
+/// Dedicated per-claim candidate budgets so same-subject ties cannot crowd out
+/// older same-subject contradictions or cross-subject lexical matches.
+const MAX_STRUCTURAL_PER_CLAIM: usize = 4;
+const MAX_SAME_SUBJECT_PER_CLAIM: usize = 4;
+const MAX_CROSS_SUBJECT_PER_CLAIM: usize = 4;
+const SMALL_PROJECT_CLAIMS: usize = 20;
+const SMALL_PROJECT_BUCKET_CAP: usize = 6;
 
 /// Tokens the comparison prompt's own instructions take.
 const CONFLICT_OVERHEAD_TOKENS: usize = 1_200;
 
-fn conflict_item(id: String, status: &str, side: &ClaimSide) -> ConflictItem {
+fn conflict_item(
+    id: String,
+    status: &str,
+    side: &ClaimSide,
+    recorded_at: Option<DateTime<Utc>>,
+) -> ConflictItem {
     ConflictItem {
         id,
         status: status.into(),
@@ -544,6 +683,12 @@ fn conflict_item(id: String, status: &str, side: &ClaimSide) -> ConflictItem {
         scope: side.scope.clone(),
         valid_from: side.valid_from.clone(),
         valid_to: side.valid_to.clone(),
+        source: side
+            .evidence
+            .first()
+            .map(|e| e.locator.clone())
+            .filter(|s| !s.is_empty()),
+        recorded_at: recorded_at.map(|t| t.to_rfc3339()),
     }
 }
 
@@ -560,19 +705,48 @@ pub(crate) async fn classify(
     let mut findings: Vec<Vec<(Other, Finding)>> = vec![Vec::new(); fresh.len()];
     // Pairs the model is asked about: (fresh index, other).
     let mut asked: Vec<(usize, Other)> = Vec::new();
+    let small = recorded.len() + fresh.len() <= SMALL_PROJECT_CLAIMS;
+    let struct_cap = if small {
+        SMALL_PROJECT_BUCKET_CAP
+    } else {
+        MAX_STRUCTURAL_PER_CLAIM
+    };
+    let same_subj_cap = if small {
+        SMALL_PROJECT_BUCKET_CAP
+    } else {
+        MAX_SAME_SUBJECT_PER_CLAIM
+    };
+    let cross_subj_cap = if small {
+        SMALL_PROJECT_BUCKET_CAP
+    } else {
+        MAX_CROSS_SUBJECT_PER_CLAIM
+    };
 
     for (i, f) in fresh.iter().enumerate() {
         let words = content_words(&f.side);
-        let mut related: Vec<(f32, Other)> = Vec::new();
+        let subj = norm(&f.side.subject);
+        let mut structural_peers: Vec<(f32, Other)> = Vec::new();
+        let mut same_subject_peers: Vec<(f32, Other)> = Vec::new();
+        let mut cross_subject_peers: Vec<(f32, Other)> = Vec::new();
         let mut consider =
             |other: Other, side: &ClaimSide, known: DateTime<Utc>, approved: bool| {
                 if same_structure(&f.side, side) {
-                    findings[i].push((
-                        other,
-                        structural(tenant, project, &f.side, side, known, approved),
-                    ));
+                    // Exact normalized duplicates are deterministic; non-identical
+                    // structural pairs go to the semantic classifier instead of
+                    // exact-string `compare_candidates` to avoid false conflicts on
+                    // rephrasings and multi-valued predicates.
+                    let det = structural(tenant, project, &f.side, side, known, approved);
+                    if matches!(det, Finding::Same) {
+                        findings[i].push((other, Finding::Same));
+                    } else {
+                        let (_, overlap) = lexical_overlap(&words, side);
+                        structural_peers.push((overlap, other));
+                    }
+                } else if !subj.is_empty() && subj == norm(&side.subject) {
+                    let (_, overlap) = lexical_overlap(&words, side);
+                    same_subject_peers.push((overlap, other));
                 } else if let Some(score) = relatedness(&f.side, &words, side) {
-                    related.push((score, other));
+                    cross_subject_peers.push((score, other));
                 }
             };
         for (r, rec) in recorded.iter().enumerate() {
@@ -586,9 +760,22 @@ pub(crate) async fn classify(
         for (j, earlier) in fresh.iter().enumerate().take(i) {
             consider(Other::Fresh(j), &earlier.side, Utc::now(), false);
         }
-        related.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        for (_, other) in related.into_iter().take(MAX_RELATED_PER_CLAIM) {
-            asked.push((i, other));
+        let sort_desc = |v: &mut Vec<(f32, Other)>| {
+            v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        };
+        sort_desc(&mut structural_peers);
+        sort_desc(&mut same_subject_peers);
+        sort_desc(&mut cross_subject_peers);
+        let mut chosen = BTreeSet::new();
+        for (_, other) in structural_peers
+            .into_iter()
+            .take(struct_cap)
+            .chain(same_subject_peers.into_iter().take(same_subj_cap))
+            .chain(cross_subject_peers.into_iter().take(cross_subj_cap))
+        {
+            if chosen.insert(other) {
+                asked.push((i, other));
+            }
         }
     }
 
@@ -655,7 +842,12 @@ pub(crate) async fn classify(
                 .entry(*i)
                 .or_insert_with(|| {
                     let id = format!("K{}", candidates.len() + 1);
-                    candidates.push(conflict_item(id.clone(), "candidate", &fresh[*i].side));
+                    candidates.push(conflict_item(
+                        id.clone(),
+                        "candidate",
+                        &fresh[*i].side,
+                        None,
+                    ));
                     id
                 })
                 .clone();
@@ -663,7 +855,7 @@ pub(crate) async fn classify(
                 .entry(*other)
                 .or_insert_with(|| {
                     let id = format!("N{}", related.len() + 1);
-                    let (status, side) = match other {
+                    let (status, side, known_at) = match other {
                         Other::Recorded(r) => (
                             if recorded[*r].pending.is_some() {
                                 "pending"
@@ -671,10 +863,11 @@ pub(crate) async fn classify(
                                 "approved"
                             },
                             &recorded[*r].side,
+                            Some(recorded[*r].known_at),
                         ),
-                        Other::Fresh(j) => ("pending", &fresh[*j].side),
+                        Other::Fresh(j) => ("pending", &fresh[*j].side, None),
                     };
-                    related.push(conflict_item(id.clone(), status, side));
+                    related.push(conflict_item(id.clone(), status, side, known_at));
                     id
                 })
                 .clone();
@@ -728,13 +921,13 @@ pub(crate) async fn classify(
         for ((i, other), key) in asked.iter().zip(pairs) {
             let finding = match &answered {
                 Ok(map) => match map.get(&key) {
-                    Some(c) => model_finding(
-                        c,
-                        match other {
-                            Other::Recorded(r) => recorded[*r].pending.is_some(),
-                            Other::Fresh(_) => true,
-                        },
-                    ),
+                    Some(c) => {
+                        let (rel_side, rel_pending) = match other {
+                            Other::Recorded(r) => (&recorded[*r].side, recorded[*r].pending.is_some()),
+                            Other::Fresh(j) => (&fresh[*j].side, true),
+                        };
+                        model_finding(c, &fresh[*i].side, rel_side, rel_pending)
+                    }
                     None => Finding::Conflict {
                         label: "possible_supersession",
                         notes: vec![
@@ -818,22 +1011,27 @@ pub(crate) async fn classify(
             // Holds beside a recorded statement, each in its own scope: added,
             // and marked so — it is not asked about.
             let beside = usable.iter().find_map(|(o, f)| match f {
-                Finding::Scoped => Some(match o {
-                    Other::Recorded(r) => &recorded[*r].side,
-                    Other::Fresh(j) => &fresh[*j].side,
-                }),
+                Finding::Scoped {
+                    notes: scoped_notes,
+                } => Some((
+                    match o {
+                        Other::Recorded(r) => &recorded[*r].side,
+                        Other::Fresh(j) => &fresh[*j].side,
+                    },
+                    scoped_notes.as_slice(),
+                )),
                 _ => None,
             });
-            let beside_side = beside.map(|side| Box::new(side.clone()));
+            let beside_side = beside.map(|(side, _)| Box::new(side.clone()));
             let relationship = match beside {
-                Some(side) => {
-                    notes.insert(
-                        0,
-                        format!(
-                            "Holds beside \"{}\" — each in its own scope.",
-                            side.statement.trim()
-                        ),
-                    );
+                Some((side, scoped_notes)) => {
+                    let mut prefix = vec![format!(
+                        "Holds beside \"{}\" — each in its own scope.",
+                        side.statement.trim()
+                    )];
+                    prefix.extend(scoped_notes.iter().cloned());
+                    prefix.extend(notes);
+                    notes = prefix;
                     "scoped_compatible"
                 }
                 None => "new",
@@ -1103,5 +1301,89 @@ mod tests {
             }
             other => panic!("a conflict: {other:?}"),
         }
+    }
+
+    #[test]
+    fn readable_replaces_only_the_pairs_own_ids_and_preserves_k8_and_other_tokens() {
+        let out = readable(
+            "K1 runs on K8 cluster N2 while N1 targets N95.",
+            "K1",
+            "N1",
+            false,
+        );
+        assert_eq!(
+            out,
+            "the new statement runs on K8 cluster N2 while the recorded statement targets N95."
+        );
+    }
+
+    #[tokio::test]
+    async fn ungrounded_scoped_variation_is_escalated_for_human_review() {
+        let verdict = classify_with(serde_json::json!({
+            "schema_version": "conflict-classification-v1",
+            "comparisons": [{"candidate_id": "K1", "related_id": "N1",
+                "relationship": "scoped_variation",
+                "scope_comparison": "",
+                "time_comparison": "both current",
+                "reason": "Different scopes.",
+                "missing_information": [], "reviewer_question": ""}]
+        }))
+        .await;
+        assert!(
+            matches!(
+                verdict,
+                Verdict::Conflict {
+                    relationship: "scoped_variation",
+                    ..
+                }
+            ),
+            "empty scope must not auto-mark compatible: {verdict:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn structural_pairs_with_different_values_go_to_classifier() {
+        let model = ModelService::with_fixture_output(
+            serde_json::json!({
+                "schema_version": "conflict-classification-v1",
+                "comparisons": [{"candidate_id": "K1", "related_id": "N1",
+                    "relationship": "elaboration",
+                    "scope_comparison": "same",
+                    "time_comparison": "same",
+                    "reason": "Both values apply together.",
+                    "missing_information": [], "reviewer_question": ""}]
+            })
+            .to_string(),
+        );
+        let ctx = korestra_domain::RequestContext::new(
+            korestra_domain::TenantId::new(),
+            korestra_domain::PrincipalId::new(),
+        );
+        let mut rec = side("API", "supports", "API supports JSON.");
+        rec.object_value = serde_json::json!("JSON");
+        let mut cand = side("API", "supports", "API supports Protobuf.");
+        cand.object_value = serde_json::json!("Protobuf");
+        let out = classify(
+            &model,
+            ctx,
+            Uuid::new_v4(),
+            &[Recorded {
+                side: rec,
+                pending: None,
+                known_at: Utc::now(),
+            }],
+            &[Fresh {
+                id: Uuid::new_v4(),
+                side: cand,
+                uncertainty: vec![],
+            }],
+        )
+        .await;
+        assert_eq!(out.model_calls, 1, "structural pair sent to classifier");
+        assert!(
+            matches!(out.verdicts[0], Verdict::New { .. }),
+            "classifier elaboration avoids false structural conflict: {:?}",
+            out.verdicts[0]
+        );
     }
 }
