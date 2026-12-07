@@ -80,13 +80,30 @@ re-checked it and confirmed it is fixed (\"done\") or no longer holds (\"dismiss
     )
 }
 
+/// What each kind is for in interactive chat and custom agents.
+const CHAT_KINDS_GUIDE: &str = concat!("  finding — ONLY for critical, unasked-for issues you happened to spot \
+outside the person's request (for example a live security exposure, data-loss risk, broken production config, \
+or critical contradiction nobody asked about). NEVER file a finding for bugs, issues, or problems the person \
+asked you to look for or investigate — put those directly and completely in your answer, since the person is \
+already reading it. Use sparingly; say what you saw, where, and why it is critical, and name the items it \
+rests on in \"items\". Never act on it yourself.
+  access | source | tool | instructions | other — what kept you from answering: access you lack \
+(name the repository, Jira project, space or channel exactly), a source or link the project should have, a \
+tool that would have helped, instructions that were unclear.
+  feature — an idea that would make ", korestra_domain::product!(), " itself more useful for this project; connector — a system ", korestra_domain::product!(), " should \
+read (name it and what it holds for this project).
+  prompt — a change to ", korestra_domain::product!(), "'s instructions to you (your rules or a tool's description) or to the owner's \
+instructions that would make reads, tool calls or answers more accurate: what to change, and the case that \
+showed it; \"target\" names the prompt or tool.
+");
+
 /// Chat's own `give_feedback` (local mode only).
 pub fn chat_tool() -> String {
     format!(
         "- give_feedback {{\"kind\": \"finding|access|source|tool|instructions|other|feature|connector|prompt\", \
 \"text\": \"what and why\", \"target\": \"what it is about (optional)\", \"items\": [\"L…\", \"S…\", \"M…\"] \
-(optional)}}: a note to the project's owner, kept on the Projects page; it changes nothing. Kinds:\n{KINDS_GUIDE}  \
-At most {MAX_FEEDBACK_PER_TURN} a turn; tell the person a finding in your answer too.\n\
+(optional)}}: a note to the project's owner, kept on the Projects page; it changes nothing. Kinds:\n{CHAT_KINDS_GUIDE}  \
+At most {MAX_FEEDBACK_PER_TURN} a turn; default to answering in chat and use finding only for critical incidental issues outside what the person asked.\n\
 - list_feedback {{\"kind\": \"finding|access|source|tool|instructions|other|feature|connector|prompt (optional)\"}}: \
 list open findings and feedback for this project with their ids.\n\
 - resolve_feedback {{\"id\": \"<uuid>\", \"status\": \"done|dismissed\", \"reason\": \"short reason (optional)\"}}: \

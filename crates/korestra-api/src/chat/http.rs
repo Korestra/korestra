@@ -997,10 +997,11 @@ pub async fn start_turn_as(
                     crate::custom_agents::Place::Elsewhere(picked.remote(spec.tags.clone()))
                 }
                 None => {
-                    crate::custom_agents::place_for(
+                    crate::custom_agents::place_for_person(
                         &pool,
                         *context.tenant_id.as_uuid(),
                         *project.as_uuid(),
+                        Some(*context.principal_id.as_uuid()),
                         &spec.tags,
                         scope.is_some(),
                     )

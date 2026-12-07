@@ -703,11 +703,24 @@ pub async fn place_for(
     tags: &[String],
     shared: bool,
 ) -> Place {
+    place_for_person(pool, tenant, project, None, tags, shared).await
+}
+
+/// [`place_for`], carrying the person starting the run so their own execution
+/// places can be chosen automatically.
+pub async fn place_for_person(
+    pool: &PgPool,
+    tenant: Uuid,
+    project: Uuid,
+    person: Option<Uuid>,
+    tags: &[String],
+    shared: bool,
+) -> Place {
     let ctx = crate::exec_place::ExecCtx {
         pool: pool.clone(),
         tenant,
         project,
-        person: None,
+        person,
         shared,
     };
     match crate::exec_place::installed()
@@ -788,6 +801,7 @@ pub async fn run_command_showing(
 pub struct ChatCommands {
     pub spec: RunSpec,
     pub shared: bool,
+    pub person: Option<Uuid>,
     /// Where commands may go beside this machine; the person's pick for the
     /// message, when they made one, is in it.
     pub choices: Option<Arc<dyn crate::exec_place::Choices>>,
@@ -836,6 +850,7 @@ impl ChatCommands {
                 effort: None,
             },
             shared,
+            person,
             choices,
         })
     }
@@ -866,7 +881,7 @@ impl ChatCommands {
             pool: pool.clone(),
             tenant,
             project,
-            person: None,
+            person: self.person,
             shared: self.shared,
         };
         Ok(match choices.place(&ctx, named, tags).await? {
