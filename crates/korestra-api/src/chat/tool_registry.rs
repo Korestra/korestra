@@ -89,7 +89,8 @@ impl Tool for SearchMemoryTool {
         args: &Args<'_>,
     ) -> DispatchResult {
         let q = args.main("query");
-        let res = agent.search_memory(&q).await?;
+        let limit = args.number("limit");
+        let res = agent.search_memory(&q, limit).await?;
         Ok((q, res))
     }
 }
@@ -111,7 +112,8 @@ impl Tool for StoredSourcesTool {
         match call.tool.as_str() {
             "search_sources" => {
                 let q = args.main("query");
-                let res = agent.search_sources(&q).await?;
+                let limit = args.number("limit");
+                let res = agent.search_sources(&q, limit).await?;
                 Ok((q, res))
             }
             _ => {

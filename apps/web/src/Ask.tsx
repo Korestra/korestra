@@ -383,6 +383,27 @@ function SentAttachment({ file }: { file: ChatAttachment }) {
   )
 }
 
+interface AgentPreviewVariable {
+  name: string
+  secret?: boolean
+  optional?: boolean
+  file?: boolean
+  set?: boolean
+  value?: string | null
+  remove?: boolean
+}
+
+interface AgentPreview {
+  name?: string
+  agent?: string
+  description?: string
+  instructions?: string
+  commands?: boolean
+  allowed_commands?: string[]
+  tags?: string[]
+  variables?: AgentPreviewVariable[]
+}
+
 /** A change the chat proposed. */
 interface ChatAction {
   id: string
@@ -391,6 +412,7 @@ interface ChatAction {
   status: 'proposed' | 'applied' | 'dismissed' | 'failed' | string
   result?: string
   draft?: Record<string, string>
+  preview?: AgentPreview
 }
 
 const ACTION_TITLE: Record<string, string> = {
@@ -491,6 +513,54 @@ function ActionCard({ action }: { action: ChatAction }) {
         )}
       </p>
       <p className="small">{state.summary}</p>
+      {(state.kind === 'create_agent' || state.kind === 'update_agent') &&
+        state.preview &&
+        (Boolean(state.preview.instructions) || (state.preview.variables?.length ?? 0) > 0) && (
+          <div className="chat-agent-preview" data-testid="chat-agent-preview">
+            {state.preview.instructions && (
+              <div className="chat-agent-preview-section">
+                <p className="label small">Instructions</p>
+                <pre
+                  className="code-block agent-instructions chat-agent-instructions"
+                  role="region"
+                  aria-label="Agent instructions"
+                  tabIndex={0}
+                >
+                  <code>{state.preview.instructions}</code>
+                </pre>
+              </div>
+            )}
+            {state.preview.variables && state.preview.variables.length > 0 && (
+              <div className="chat-agent-preview-section">
+                <p className="label small">Variables</p>
+                <ul className="chat-agent-vars" data-testid="chat-agent-preview-variables">
+                  {state.preview.variables.map((v) => (
+                    <li key={v.name} className="small">
+                      <code>{v.name}</code>
+                      {v.remove ? (
+                        <span className="faint"> — remove</span>
+                      ) : (
+                        <>
+                          {v.secret && <span className="pill">secret</span>}
+                          {v.file && <span className="pill">file</span>}
+                          {v.optional && <span className="pill">optional</span>}
+                          {' = '}
+                          {v.set && v.value != null ? (
+                            <code>{v.value}</code>
+                          ) : (
+                            <span className="faint">
+                              {v.optional ? 'not set (optional)' : 'not set — fill in on Agents page'}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
       {!done && fields && (
         <div className="stack">
           {fields.map((field) =>

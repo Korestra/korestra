@@ -45,6 +45,9 @@ pub struct ChatAction {
     /// The editable draft of a write (Jira, a Doc, a Slack message).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<Value>,
+    /// Read-only preview of a proposed custom agent or agent change (secrets masked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Value>,
 }
 
 /// The chat's write tools, for the tool list.
@@ -209,6 +212,7 @@ impl Proposer {
             status: "proposed".into(),
             result: String::new(),
             draft: crate::writeback::is_write(kind).then(|| payload.clone()),
+            preview: None,
         });
         Ok((
             format!("proposed: {}", short(&summary, 120)),
@@ -367,6 +371,9 @@ impl Proposer {
             json!({"sealed": sealed, "chat": chat}),
         )
         .await?;
+        if let Some(last) = self.actions.last_mut() {
+            last.preview = Some(crate::custom_agents::preview_new(body));
+        }
         self.actions
             .last()
             .cloned()
@@ -389,6 +396,7 @@ impl Proposer {
             .map_err(|e| e.to_string())?;
         let row = crate::custom_agents::find_named(&rows, &change.agent)?;
         let summary = crate::custom_agents::describe_change(row, &change)?;
+        let preview = crate::custom_agents::preview_change(Some(row), &change);
         let sealed = crate::custom_agents::seal_proposal(tenant, project, args)?;
         self.propose(
             pool,
@@ -398,6 +406,9 @@ impl Proposer {
             json!({"sealed": sealed, "agent_id": row.id, "agent": row.name}),
         )
         .await?;
+        if let Some(last) = self.actions.last_mut() {
+            last.preview = Some(preview);
+        }
         self.actions
             .last()
             .cloned()
@@ -1012,7 +1023,9 @@ pub async fn apply_action(
                 let missing: Vec<String> = body
                     .variables
                     .iter()
-                    .filter(|v| v.value.as_deref().is_none_or(str::is_empty))
+                    .filter(|v| {
+                        !v.optional.unwrap_or(false) && v.value.as_deref().is_none_or(str::is_empty)
+                    })
                     .map(|v| v.name.clone())
                     .collect();
                 crate::custom_agents::save(&pool, tenant, project, None, body, principal, chat)
@@ -1154,6 +1167,7 @@ pub struct ActionNow {
     pub status: String,
     pub result: String,
     pub draft: Value,
+    pub preview: Option<Value>,
 }
 
 /// The current status of each action a stored reply proposed.
@@ -1167,7 +1181,7 @@ pub async fn statuses(
         return Ok(BTreeMap::new());
     }
     let rows = sqlx::query(
-        "SELECT id, status, result, payload FROM chat_actions
+        "SELECT id, kind, status, result, payload FROM chat_actions
           WHERE tenant_id = $1 AND project_id = $2 AND id = ANY($3)",
     )
     .bind(tenant)
@@ -1179,13 +1193,30 @@ pub async fn statuses(
         .into_iter()
         .map(|r| {
             let id: Uuid = r.get("id");
+            let kind: String = r.get("kind");
             let kind_payload: Value = r.get("payload");
+            let preview = match kind.as_str() {
+                "create_agent" => kind_payload
+                    .get("sealed")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| crate::custom_agents::open_proposal(tenant, project, s).ok())
+                    .and_then(|opened| crate::custom_agents::body_from_proposal(&opened, true).ok())
+                    .map(|body| crate::custom_agents::preview_new(&body)),
+                "update_agent" => kind_payload
+                    .get("sealed")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| crate::custom_agents::open_proposal(tenant, project, s).ok())
+                    .and_then(|opened| crate::custom_agents::change_from_proposal(&opened).ok())
+                    .map(|change| crate::custom_agents::preview_change(None, &change)),
+                _ => None,
+            };
             (
                 id,
                 ActionNow {
                     status: r.get("status"),
                     result: r.get("result"),
                     draft: kind_payload,
+                    preview,
                 },
             )
         })

@@ -57,6 +57,7 @@ fn respond(prompt: &str) -> String {
                         {"name": "REPORT_CHANNEL", "secret": false, "value": "#weekly"},
                         {"name": "REPORT_TOKEN", "secret": true, "value": NEW_SECRET},
                         {"name": "LATER", "secret": false},
+                        {"name": "OPT_HOOK", "secret": true, "optional": true},
                     ],
                 }},
                 {"tool": "propose_agent", "args": {
@@ -166,6 +167,21 @@ async fn a_chat_proposes_agents_with_values_and_changes_them() {
         !reply.to_string().contains(NEW_SECRET),
         "never a secret on the card"
     );
+    let preview = &action["preview"];
+    assert_eq!(
+        preview["instructions"],
+        "Every Monday, summarise what changed last week as a report file."
+    );
+    let pvars = preview["variables"].as_array().expect("preview variables");
+    assert!(pvars
+        .iter()
+        .any(|v| v["name"] == "REPORT_CHANNEL" && v["value"] == "#weekly"));
+    assert!(pvars
+        .iter()
+        .any(|v| v["name"] == "REPORT_TOKEN" && v["value"] == custom_agents::HIDDEN));
+    assert!(pvars
+        .iter()
+        .any(|v| v["name"] == "OPT_HOOK" && v["optional"] == true && v["set"] == false));
     let stored = payload_of(&f, action["id"].as_str().unwrap()).await;
     assert!(
         !stored.contains(NEW_SECRET) && !stored.contains("#weekly"),
@@ -220,6 +236,43 @@ async fn a_chat_proposes_agents_with_values_and_changes_them() {
         "the proposed secret"
     );
     assert!(spec.secret_names.contains("REPORT_TOKEN"));
+    assert!(
+        !spec.variables.contains_key("OPT_HOOK"),
+        "unset optional variable is not set to empty string in command env"
+    );
+    assert!(spec.unset_optional.contains("OPT_HOOK"));
+
+    // An agent with >20k instructions and only an unset optional file variable is ready at once.
+    let long_instructions = "Check rollout telemetry across zones.\n".repeat(800);
+    assert!(long_instructions.chars().count() > 25_000);
+    let (status, big_agent) = call(
+        &f.state,
+        "POST",
+        &base,
+        Some(json!({
+            "name": "Long runbook",
+            "instructions": long_instructions,
+            "variables": [
+                {"name": "EXTRA_KUBECONFIG", "secret": true, "file": true, "optional": true}
+            ],
+        })),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 201, "{big_agent}");
+    assert_eq!(big_agent["ready"], true, "{big_agent}");
+    assert_eq!(big_agent["missing"], json!([]), "{big_agent}");
+    let big_spec = custom_agents::load_spec(
+        &pool,
+        tenant,
+        pid,
+        big_agent["id"].as_str().unwrap().parse().unwrap(),
+        false,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!big_spec.files.contains("EXTRA_KUBECONFIG"));
+    assert!(big_spec.unset_optional.contains("EXTRA_KUBECONFIG"));
 
     // ---- list_agents, then propose_agent_change ----
     let (_, reply) = ask(&f, "Point the deploy checker at production instead").await;
@@ -241,6 +294,17 @@ async fn a_chat_proposes_agents_with_values_and_changes_them() {
         assert!(summary.contains(word), "{word} in {summary}");
     }
     assert!(!summary.contains(ROTATED));
+    assert_eq!(
+        action["preview"]["instructions"],
+        "Check PRODUCTION: print the host, then report health and latency."
+    );
+    let upd_vars = action["preview"]["variables"].as_array().unwrap();
+    assert!(upd_vars
+        .iter()
+        .any(|v| v["name"] == "DEPLOY_HOST" && v["value"] == "prod.example"));
+    assert!(upd_vars
+        .iter()
+        .any(|v| v["name"] == "API_TOKEN" && v["value"] == custom_agents::HIDDEN));
     let stored = payload_of(&f, action["id"].as_str().unwrap()).await;
     assert!(!stored.contains(ROTATED), "sealed: {stored}");
     // Nothing changed before Apply.

@@ -24,6 +24,7 @@ fn spec(tags: &[&str]) -> RunSpec {
         variables: Default::default(),
         secret_names: Default::default(),
         files: Default::default(),
+        unset_optional: Default::default(),
         mcp: vec![],
         model: None,
         effort: None,

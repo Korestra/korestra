@@ -774,7 +774,15 @@ pub const CATALOG: &[ToolSpec] = &[
         summary: "Reviewed, approved project memory (M items).",
         how: "The project's final understanding — what it is, how it works, decisions and why, \
               requirements, plans.",
-        params: &[p("query", "\"keywords\"", true, "")],
+        params: &[
+            p("query", "\"keywords\"", true, ""),
+            p(
+                "limit",
+                "10",
+                false,
+                "at most this many items (1–100, default 10)",
+            ),
+        ],
         switchable: false,
         used_by: BOTH,
     },
@@ -783,7 +791,15 @@ pub const CATALOG: &[ToolSpec] = &[
         group: "korestra",
         summary: "The references: everything kept, with who and when (S items).",
         how: "Everything collected with every recorded update.",
-        params: &[p("query", "\"keywords\"", true, "")],
+        params: &[
+            p("query", "\"keywords\"", true, ""),
+            p(
+                "limit",
+                "10",
+                false,
+                "at most this many excerpts (1–50, default 10)",
+            ),
+        ],
         switchable: false,
         used_by: BOTH,
     },

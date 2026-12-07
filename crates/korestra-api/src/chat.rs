@@ -113,7 +113,8 @@ pub(crate) fn chat_brief_tokens() -> usize {
         .filter(|n| *n >= 500)
         .unwrap_or(DEFAULT_CHAT_BRIEF_TOKENS)
 }
-const MEMORY_RESULTS: usize = 8;
+const MEMORY_RESULTS: usize = 10;
+const MAX_MEMORY_RESULTS: usize = 100;
 const SOURCE_TEXT_CHARS: usize = 8_000;
 /// What the model sees of one command's output.
 const COMMAND_SHOWN_CHARS: usize = 16_000;
@@ -176,11 +177,12 @@ const MAX_LISTED_FILES: usize = 400;
 /// index, excerpts shown, and their size. Unindexed revisions a search
 /// indexes first (the worker indexes after every collection; this only
 /// catches up).
-const REFERENCE_CANDIDATES: usize = 40;
+const REFERENCE_CANDIDATES: usize = 50;
 const REFERENCE_CATCH_UP: usize = 500;
-const MAX_EXCERPTS: usize = 6;
+const MAX_EXCERPTS: usize = 10;
+const MAX_EXCERPTS_LIMIT: usize = 50;
 const MAX_EXCERPTS_PER_REVISION: usize = 2;
-const EXCERPT_CHARS: usize = 8_000;
+const EXCERPT_CHARS: usize = 16_000;
 /// A snippet shown under a source citation.
 const SNIPPET_CHARS: usize = 320;
 
@@ -2868,9 +2870,9 @@ impl<'a> Agent<'_, 'a> {
         let mut out = self.connectors_guide();
         out.push_str("Tools available now:\n");
         out.push_str(
-            "- search_memory {\"query\": \"keywords\"}: reviewed, approved project memory — \
+            "- search_memory {\"query\": \"keywords\", \"limit\": 10}: reviewed, approved project memory — \
              what the project is, how it works, decisions and why, requirements, plans. \
-             Returns M items.\n",
+             Returns M items (limit optional, 1–100, default 10).\n",
         );
         if self.input.include_pending {
             out.push_str(
@@ -2879,12 +2881,12 @@ impl<'a> Agent<'_, 'a> {
         }
         if self.sources_on() {
             out.push_str(
-                "- search_sources {\"query\": \"keywords\"}: the references — everything \
+                "- search_sources {\"query\": \"keywords\", \"limit\": 10}: the references — everything \
                  collected from every source, with every recorded update: who said, did or \
                  changed what, and when (documents and pages with their versions and comments, \
                  work items with their comments and changes, messages, uploaded files, code \
                  changes). Nobody has reviewed it. \
-                 Returns S excerpts.\n\
+                 Returns S excerpts (limit optional, 1–50, default 10).\n\
                  - read_source {\"id\": \"S1\"}: the whole text of an S item you already found.\n",
             );
         }

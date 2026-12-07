@@ -1934,6 +1934,11 @@ pub async fn get_chat(
                         if crate::writeback::is_write(a["kind"].as_str().unwrap_or("")) {
                             a["draft"] = now.draft.clone();
                         }
+                        if a.get("preview").is_none() {
+                            if let Some(preview) = &now.preview {
+                                a["preview"] = preview.clone();
+                            }
+                        }
                     }
                 }
             }

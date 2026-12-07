@@ -342,6 +342,52 @@ describe('AskPanel (stored chats)', () => {
     expect(writes[1].path).toBe('/api/v1/projects/p1/chat-actions/j1/apply')
   })
 
+  it('shows full instructions and variable values (with secrets masked) in a custom agent proposal preview', async () => {
+    const server = fakeServer()
+    server.seed('Agent preview', [
+      done(1, 'user', 'Create a release checker agent.'),
+      done(
+        2,
+        'assistant',
+        'Proposed the agent.',
+        reply({
+          sections: [{ text: 'Apply the card to create the agent.', citations: [] }],
+          actions: [
+            {
+              id: 'ag1',
+              kind: 'create_agent',
+              summary: 'Create the agent "Release checker"',
+              status: 'proposed',
+              preview: {
+                name: 'Release checker',
+                instructions: '1. Check staging health.\n2. Verify canary metrics.\n3. Report release readiness.',
+                variables: [
+                  { name: 'STAGE_URL', secret: false, optional: false, set: true, value: 'https://staging.example.com' },
+                  { name: 'API_KEY', secret: true, optional: false, set: true, value: '••••••••' },
+                  { name: 'SLACK_HOOK', secret: true, optional: true, set: false, value: null },
+                  { name: 'APPROVER', secret: false, optional: false, set: false, value: null },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    ])
+    render(<AskPanel />)
+    fireEvent.click(await screen.findByText('Agent preview'))
+    const card = await screen.findByTestId('chat-action-ag1')
+    const preview = within(card).getByTestId('chat-agent-preview')
+    const instructions = within(preview).getByRole('region', { name: 'Agent instructions' })
+    expect(instructions.textContent).toBe(
+      '1. Check staging health.\n2. Verify canary metrics.\n3. Report release readiness.',
+    )
+    const vars = within(preview).getByTestId('chat-agent-preview-variables')
+    expect(vars.textContent).toContain('STAGE_URL = https://staging.example.com')
+    expect(vars.textContent).toContain('API_KEYsecret = ••••••••')
+    expect(vars.textContent).toContain('SLACK_HOOKsecretoptional = not set (optional)')
+    expect(vars.textContent).toContain('APPROVER = not set — fill in on Agents page')
+  })
+
   it('copies the whole reply as Markdown, and downloads a file the chat wrote', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

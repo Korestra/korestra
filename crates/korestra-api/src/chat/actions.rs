@@ -923,12 +923,14 @@ impl<'a> Agent<'_, 'a> {
     pub(super) async fn search_memory(
         &mut self,
         query: &str,
+        limit: Option<usize>,
     ) -> Result<Result<(String, serde_json::Value), String>, ChatError> {
         if query.is_empty() {
             return Ok(Err(
                 "a query is required: args {\"query\": \"<words>\"}".into()
             ));
         }
+        let max = limit.unwrap_or(MEMORY_RESULTS).clamp(1, MAX_MEMORY_RESULTS);
         let weights = query_weights(query, &self.project_name);
         let mut q = AnswerQuery::new(self.turn.context, self.turn.project, query);
         q.include_pending = self.input.include_pending;
@@ -938,7 +940,7 @@ impl<'a> Agent<'_, 'a> {
             &self.answers,
             &q,
             &weights,
-            MEMORY_RESULTS,
+            max,
         )
         .await?;
         let mut items = Vec::new();
@@ -980,12 +982,17 @@ impl<'a> Agent<'_, 'a> {
     pub(super) async fn search_sources(
         &mut self,
         query: &str,
+        limit: Option<usize>,
     ) -> Result<Result<(String, serde_json::Value), String>, ChatError> {
         if query.is_empty() {
             return Ok(Err(
                 "a query is required: args {\"query\": \"<words>\"}".into()
             ));
         }
+        let max_excerpts = limit.unwrap_or(MAX_EXCERPTS).clamp(1, MAX_EXCERPTS_LIMIT);
+        let candidates = (max_excerpts * 3).max(REFERENCE_CANDIDATES);
+        let per_revision_cap = MAX_EXCERPTS_PER_REVISION.max(max_excerpts.div_ceil(5));
+        let max_chars = EXCERPT_CHARS.max(max_excerpts * 1_600);
         let weights = query_weights(query, &self.project_name);
         let tenant = *self.turn.context.tenant_id.as_uuid();
         let project = *self.turn.project.as_uuid();
@@ -1009,7 +1016,7 @@ impl<'a> Agent<'_, 'a> {
             crate::ProjectScope::new(tenant, project),
             Some(*self.turn.context.principal_id.as_uuid()),
             query,
-            REFERENCE_CANDIDATES,
+            candidates,
             // What the project agent kept from the project's own DMs: never
             // in a person's turn, whoever's account it reads with.
             self.slack_dms && self.dms_switch,
@@ -1022,14 +1029,14 @@ impl<'a> Agent<'_, 'a> {
         let mut chars = 0;
         let mut items = Vec::new();
         for h in hits {
-            if items.len() >= MAX_EXCERPTS {
+            if items.len() >= max_excerpts {
                 break;
             }
             let n = per_revision
                 .entry((h.revision_id, h.entry_kind.clone()))
                 .or_default();
             let len = h.body.chars().count();
-            if *n >= MAX_EXCERPTS_PER_REVISION || chars + len > EXCERPT_CHARS {
+            if *n >= per_revision_cap || chars + len > max_chars {
                 continue;
             }
             *n += 1;

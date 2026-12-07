@@ -26,6 +26,8 @@ export interface AgentVariable {
   inherit?: boolean
   /** A file variable: its text kept exactly; commands get `$NAME` as a file's path. */
   file?: boolean
+  /** An optional variable: a run may start without a value for it. */
+  optional?: boolean
   /** The caller gave their own value. */
   mine?: boolean
   /** Only to who may edit: a plain value, or the hidden marker for a secret. */
@@ -424,7 +426,7 @@ function AgentReadOnly({ agent }: { agent: AgentRow }) {
           {agent.variables
             .map(
               (v) =>
-                `${v.name}${v.secret ? ' (secret)' : ''}${v.file ? ' (file)' : ''}${phrase('agent.variable-who', v, (x) => (x.set ? '' : ' — not set yet'))}`,
+                `${v.name}${v.secret ? ' (secret)' : ''}${v.file ? ' (file)' : ''}${v.optional ? ' (optional)' : ''}${phrase('agent.variable-who', v, (x) => (x.set || x.optional ? '' : ' — not set yet'))}`,
             )
             .join(', ')}
         </p>
@@ -445,6 +447,8 @@ interface VarRow {
   inherit: boolean
   /** A file variable: a text box, kept exactly. */
   file: boolean
+  /** A run may start without a value for this variable. */
+  optional: boolean
   value: string
   /** It held the hidden marker (a stored secret) when focused. */
   wasHidden?: boolean
@@ -496,6 +500,7 @@ function AgentEditor({
       secret: v.secret,
       inherit: v.inherit !== false,
       file: v.file === true,
+      optional: v.optional === true,
       value: v.value ?? '',
     })),
   )
@@ -545,7 +550,14 @@ function AgentEditor({
       effort: effort.trim() || null,
       variables: vars
         .filter((v) => v.name.trim())
-        .map((v) => ({ name: v.name.trim(), secret: v.secret, inherit: v.inherit, file: v.file, value: v.value })),
+        .map((v) => ({
+          name: v.name.trim(),
+          secret: v.secret,
+          inherit: v.inherit,
+          file: v.file,
+          optional: v.optional,
+          value: v.value,
+        })),
       mcp_servers: mcp,
     }
     setBusy(true)
@@ -568,6 +580,7 @@ function AgentEditor({
           secret: v.secret,
           inherit: v.inherit !== false,
           file: v.file === true,
+          optional: v.optional === true,
           value: v.value ?? '',
         })),
       )
@@ -688,7 +701,7 @@ function AgentEditor({
                     type={v.secret && !v.revealed ? 'password' : 'text'}
                     {...secretField(v.secret && !v.revealed)}
                     value={v.value}
-                    placeholder={v.value === '' ? 'no value yet' : undefined}
+                    placeholder={v.value === '' ? (v.optional ? 'optional (no value)' : 'no value yet') : undefined}
                     onFocus={focus}
                     onBlur={blur}
                     onChange={(e) => change(v.key, { value: e.target.value })}
@@ -710,6 +723,15 @@ function AgentEditor({
                     onChange={(e) => change(v.key, { file: e.target.checked })}
                   />{' '}
                   file
+                </label>
+                <label className="checkbox small" title="Runs may start without a value for this variable">
+                  <input
+                    type="checkbox"
+                    aria-label={`${v.name || 'variable'} is optional`}
+                    checked={v.optional}
+                    onChange={(e) => change(v.key, { optional: e.target.checked })}
+                  />{' '}
+                  optional
                 </label>
                 <Slot name="agent-editor.variable" v={v} change={change} />
                 {stored && (
@@ -745,7 +767,13 @@ function AgentEditor({
                 <FileValue
                   label={label}
                   value={v.value}
-                  placeholder={v.value === '' ? 'Paste the file here (no value yet)' : undefined}
+                  placeholder={
+                    v.value === ''
+                      ? v.optional
+                        ? 'Paste the file here (optional)'
+                        : 'Paste the file here (no value yet)'
+                      : undefined
+                  }
                   onFocus={focus}
                   onBlur={blur}
                   onChange={(x) => change(v.key, { value: x })}
@@ -758,7 +786,10 @@ function AgentEditor({
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={() =>
-            setVars([...vars, { key: `n${Date.now()}`, name: '', secret: true, inherit: true, file: false, value: '' }])
+            setVars([
+              ...vars,
+              { key: `n${Date.now()}`, name: '', secret: true, inherit: true, file: false, optional: false, value: '' },
+            ])
           }
         >
           Add variable

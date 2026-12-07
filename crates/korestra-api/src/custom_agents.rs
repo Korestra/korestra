@@ -23,8 +23,6 @@ use korestra_storage::chat::{ChatStore, SessionSummary};
 use crate::caller::{ApiError, Caller};
 use crate::AppState;
 
-/// The longest instructions (the agent's prompt).
-pub const MAX_INSTRUCTIONS_CHARS: usize = 20_000;
 pub const MAX_DESCRIPTION_CHARS: usize = 500;
 /// Model calls per message: the default and the most.
 pub const DEFAULT_MAX_CALLS: i32 = 40;
@@ -121,6 +119,9 @@ pub struct Variable {
     /// every command gets `$NAME` as the path of a file holding it.
     #[serde(default)]
     pub file: bool,
+    /// An optional variable: a run may start without a value for it.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 impl Variable {
@@ -241,7 +242,7 @@ impl AgentRow {
     pub fn missing_for(&self, mine: &BTreeSet<String>) -> Vec<String> {
         self.variables
             .iter()
-            .filter(|v| !(v.set && v.inherit) && !mine.contains(&v.name))
+            .filter(|v| !v.optional && !(v.set && v.inherit) && !mine.contains(&v.name))
             .map(|v| v.name.clone())
             .collect()
     }
@@ -438,6 +439,8 @@ pub struct RunSpec {
     pub secret_names: BTreeSet<String>,
     /// The file variables: commands get their path, not their text.
     pub files: BTreeSet<String>,
+    /// Declared optional variables with no value in this run.
+    pub unset_optional: BTreeSet<String>,
     pub mcp: Vec<(String, Value)>,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -484,7 +487,7 @@ impl RunSpec {
             self.name,
             self.instructions.trim()
         );
-        if !self.variables.is_empty() {
+        if !self.variables.is_empty() || !self.unset_optional.is_empty() {
             out.push_str(
                 "\nVARIABLES (set in every command's environment; use them as $NAME — you never \
                  see secret values):\n",
@@ -500,6 +503,9 @@ impl RunSpec {
                         (false, false) => String::new(),
                     }
                 ));
+            }
+            for name in &self.unset_optional {
+                out.push_str(&format!("- {name} (optional, not set)\n"));
             }
         }
         if self.commands {
@@ -580,27 +586,46 @@ pub async fn load_spec_for(
     let mut variables = globals.values.clone();
     let mut secret_names = globals.secret.clone();
     let mut files = BTreeSet::new();
+    let mut unset_optional = BTreeSet::new();
     for v in &row.variables {
-        let value = own
+        let agent_val = own
             .get(&v.name)
             .filter(|x| !x.is_empty())
             .or_else(|| sealed.variables.get(&v.name).filter(|_| v.inherit))
-            .cloned()
-            .unwrap_or_default();
-        variables.insert(v.name.clone(), value);
-        if v.secret {
-            secret_names.insert(v.name.clone());
+            .filter(|x| !x.is_empty())
+            .cloned();
+        let value = match agent_val {
+            Some(val) => Some(val),
+            None if !v.file => globals
+                .values
+                .get(&v.name)
+                .filter(|x| !x.is_empty())
+                .cloned(),
+            None => None,
+        };
+        if let Some(value) = value {
+            variables.insert(v.name.clone(), value);
+            if v.secret {
+                secret_names.insert(v.name.clone());
+            } else {
+                secret_names.remove(&v.name);
+            }
+            if v.file {
+                files.insert(v.name.clone());
+            }
         } else {
+            variables.remove(&v.name);
             secret_names.remove(&v.name);
-        }
-        if v.file {
-            files.insert(v.name.clone());
+            if v.optional {
+                unset_optional.insert(v.name.clone());
+            }
         }
     }
     Ok(Some(RunSpec {
         id: row.id,
         secret_names,
         files,
+        unset_optional,
         variables,
         mcp: sealed
             .mcp_servers
@@ -805,6 +830,7 @@ impl ChatCommands {
                 variables: globals.values,
                 secret_names: globals.secret,
                 files: BTreeSet::new(),
+                unset_optional: BTreeSet::new(),
                 mcp: vec![],
                 model: None,
                 effort: None,
@@ -1015,6 +1041,9 @@ pub struct VariableBody {
     /// A file variable; `None`: as stored (off for a new variable).
     #[serde(default)]
     pub file: Option<bool>,
+    /// An optional variable; `None`: as stored (off for a new variable).
+    #[serde(default)]
+    pub optional: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -1069,11 +1098,6 @@ pub async fn save(
             "give the agent its instructions (what it does and how)",
         ));
     }
-    if instructions.chars().count() > MAX_INSTRUCTIONS_CHARS {
-        return Err(invalid(format!(
-            "instructions are at most {MAX_INSTRUCTIONS_CHARS} characters"
-        )));
-    }
     let description: String = body
         .description
         .trim()
@@ -1122,6 +1146,9 @@ pub async fn save(
         }
         let before = existing.and_then(|e| e.variables.iter().find(|x| x.name == vname));
         let file = v.file.unwrap_or_else(|| before.is_some_and(|x| x.file));
+        let optional = v
+            .optional
+            .unwrap_or_else(|| before.is_some_and(|x| x.optional));
         let value = match v.value.as_deref() {
             None => stored.variables.get(&vname).cloned(),
             Some(s) if s == HIDDEN => stored.variables.get(&vname).cloned(),
@@ -1156,6 +1183,7 @@ pub async fn save(
             set: value.is_some(),
             inherit,
             file,
+            optional,
         });
     }
     // Its MCP servers, secrets kept when shown back hidden.
@@ -1330,7 +1358,7 @@ fn view(row: &AgentRow, tenant: Uuid, manage: bool, mine: &BTreeSet<String>) -> 
         .iter()
         .map(|v| {
             let mut out = json!({"name": v.name, "secret": v.secret, "set": v.set,
-                                 "inherit": v.inherit, "file": v.file,
+                                 "inherit": v.inherit, "file": v.file, "optional": v.optional,
                                  "mine": mine.contains(&v.name)});
             if let Some(s) = &sealed {
                 out["value"] = json!(match (v.secret, v.set) {
@@ -2622,8 +2650,8 @@ pub fn body_from_proposal(args: &Value, values: bool) -> Result<AgentBody, Strin
         .into_iter()
         .flatten()
     {
-        let (name, secret, value) = match v {
-            Value::String(n) => (n.trim().to_string(), true, None),
+        let (name, secret, value, file, optional) = match v {
+            Value::String(n) => (n.trim().to_string(), true, None, None, None),
             o => {
                 let name = o["name"].as_str().unwrap_or("").trim().to_string();
                 let value = if values {
@@ -2631,7 +2659,13 @@ pub fn body_from_proposal(args: &Value, values: bool) -> Result<AgentBody, Strin
                 } else {
                     None
                 };
-                (name, o["secret"].as_bool().unwrap_or(true), value)
+                (
+                    name,
+                    o["secret"].as_bool().unwrap_or(true),
+                    value,
+                    bool_of(o, "file"),
+                    bool_of(o, "optional"),
+                )
             }
         };
         // A credential-shaped value is kept secret whatever the model said.
@@ -2644,7 +2678,8 @@ pub fn body_from_proposal(args: &Value, values: bool) -> Result<AgentBody, Strin
             secret,
             value: Some(value.unwrap_or_default()),
             inherit: None,
-            file: None,
+            file,
+            optional,
         });
     }
     let body = AgentBody {
@@ -2677,11 +2712,6 @@ pub fn body_from_proposal(args: &Value, values: bool) -> Result<AgentBody, Strin
     }
     if body.instructions.is_empty() {
         return Err("the agent needs instructions".into());
-    }
-    if body.instructions.chars().count() > MAX_INSTRUCTIONS_CHARS {
-        return Err(format!(
-            "instructions are at most {MAX_INSTRUCTIONS_CHARS} characters"
-        ));
     }
     for v in &body.variables {
         if !valid_variable(&v.name) {
@@ -2767,13 +2797,24 @@ pub fn describe_new(body: &AgentBody) -> String {
     let given: Vec<String> = body
         .variables
         .iter()
-        .filter(|v| v.value.as_deref().is_some_and(|s| !s.is_empty()))
-        .map(|v| variable_words(&v.name, v.secret, v.value.as_deref()))
+        .filter_map(|v| {
+            if v.value.as_deref().is_some_and(|s| !s.is_empty()) {
+                let mut w = variable_words(&v.name, v.secret, v.value.as_deref());
+                if v.optional.unwrap_or(false) {
+                    w.push_str(" (optional)");
+                }
+                Some(w)
+            } else if v.optional.unwrap_or(false) {
+                Some(format!("{} (optional)", v.name))
+            } else {
+                None
+            }
+        })
         .collect();
     let missing: Vec<&str> = body
         .variables
         .iter()
-        .filter(|v| v.value.as_deref().is_none_or(str::is_empty))
+        .filter(|v| !v.optional.unwrap_or(false) && v.value.as_deref().is_none_or(str::is_empty))
         .map(|v| v.name.as_str())
         .collect();
     if !given.is_empty() {
@@ -2788,6 +2829,39 @@ pub fn describe_new(body: &AgentBody) -> String {
     out
 }
 
+/// Structured read-only preview for a `create_agent` card (secrets masked).
+pub fn preview_new(body: &AgentBody) -> Value {
+    let variables: Vec<Value> = body
+        .variables
+        .iter()
+        .map(|v| {
+            let set = v.value.as_deref().is_some_and(|s| !s.is_empty());
+            let value = match (v.secret, set) {
+                (_, false) => Value::Null,
+                (true, true) => json!(HIDDEN),
+                (false, true) => json!(v.value.as_deref().unwrap_or_default()),
+            };
+            json!({
+                "name": v.name,
+                "secret": v.secret,
+                "optional": v.optional.unwrap_or(false),
+                "file": v.file.unwrap_or(false),
+                "set": set,
+                "value": value,
+            })
+        })
+        .collect();
+    json!({
+        "name": body.name.trim(),
+        "description": body.description.trim(),
+        "instructions": body.instructions.trim(),
+        "commands": body.commands.unwrap_or(false),
+        "allowed_commands": body.allowed_commands,
+        "tags": body.tags,
+        "variables": variables,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Changing an agent from a chat
 // ---------------------------------------------------------------------------
@@ -2797,6 +2871,7 @@ pub fn describe_new(body: &AgentBody) -> String {
 pub struct VariableChange {
     pub name: String,
     pub secret: Option<bool>,
+    pub optional: Option<bool>,
     pub value: Option<String>,
     pub remove: bool,
 }
@@ -2872,6 +2947,7 @@ pub fn change_from_proposal(args: &Value) -> Result<AgentChange, String> {
             return Err(format!("{name} is given twice"));
         }
         let remove = bool_of(v, "remove").unwrap_or(false);
+        let optional = bool_of(v, "optional");
         let value = proposed_value(&name, v)?;
         let secret = v["secret"].as_bool().or_else(|| {
             value
@@ -2882,6 +2958,7 @@ pub fn change_from_proposal(args: &Value) -> Result<AgentChange, String> {
         variables.push(VariableChange {
             name,
             secret,
+            optional,
             value,
             remove,
         });
@@ -2910,15 +2987,6 @@ pub fn change_from_proposal(args: &Value) -> Result<AgentChange, String> {
                     .into(),
             );
         }
-    }
-    if change
-        .instructions
-        .as_ref()
-        .is_some_and(|i| i.chars().count() > MAX_INSTRUCTIONS_CHARS)
-    {
-        return Err(format!(
-            "instructions are at most {MAX_INSTRUCTIONS_CHARS} characters"
-        ));
     }
     if let Some(n) = change.max_calls {
         if !(1..=MAX_CALLS).contains(&n) {
@@ -3036,17 +3104,27 @@ pub fn describe_change(row: &AgentRow, change: &AgentChange) -> Result<String, S
             continue;
         }
         let secret = v.secret.or(current.map(|c| c.secret)).unwrap_or(true);
+        let optional = v.optional.or(current.map(|c| c.optional)).unwrap_or(false);
         let words = variable_words(&v.name, secret, v.value.as_deref());
         parts.push(match (current, &v.value) {
+            (None, None) if optional => format!("add {} (optional)", v.name),
             (None, None) => format!("add {} (fill in on the Agents page)", v.name),
+            (None, Some(_)) if optional => format!("add {words} (optional)"),
             (None, Some(_)) => format!("add {words}"),
             (Some(_), Some(_)) => format!("set {words}"),
-            (Some(c), None) if Some(c.secret) != v.secret && v.secret.is_some() => format!(
-                "{} {}",
-                v.name,
-                if secret { "secret" } else { "not secret" }
-            ),
-            (Some(_), None) => continue,
+            (Some(c), None) => {
+                let mut flags = Vec::new();
+                if v.secret.is_some() && Some(c.secret) != v.secret {
+                    flags.push(if secret { "secret" } else { "not secret" });
+                }
+                if v.optional.is_some() && Some(c.optional) != v.optional {
+                    flags.push(if optional { "optional" } else { "required" });
+                }
+                if flags.is_empty() {
+                    continue;
+                }
+                format!("{} {}", v.name, flags.join(", "))
+            }
         });
     }
     let servers: Vec<&str> = row
@@ -3084,6 +3162,49 @@ pub fn describe_change(row: &AgentRow, change: &AgentChange) -> Result<String, S
     Ok(out)
 }
 
+/// Structured read-only preview for an `update_agent` card (secrets masked).
+pub fn preview_change(row: Option<&AgentRow>, change: &AgentChange) -> Value {
+    let variables: Vec<Value> = change
+        .variables
+        .iter()
+        .map(|v| {
+            let current = row.and_then(|r| r.variables.iter().find(|x| x.name == v.name));
+            let secret = v.secret.or(current.map(|c| c.secret)).unwrap_or(true);
+            let optional = v.optional.or(current.map(|c| c.optional)).unwrap_or(false);
+            let file = current.is_some_and(|c| c.file);
+            let set = v.value.as_deref().is_some_and(|s| !s.is_empty());
+            let value = match (secret, set) {
+                (_, false) => Value::Null,
+                (true, true) => json!(HIDDEN),
+                (false, true) => json!(v.value.as_deref().unwrap_or_default()),
+            };
+            json!({
+                "name": v.name,
+                "secret": secret,
+                "optional": optional,
+                "file": file,
+                "remove": v.remove,
+                "set": set,
+                "value": value,
+            })
+        })
+        .collect();
+    let mut out = json!({
+        "agent": row.map(|r| r.name.as_str()).unwrap_or(change.agent.as_str()),
+        "variables": variables,
+    });
+    if let Some(name) = &change.name {
+        out["name"] = json!(name);
+    }
+    if let Some(description) = &change.description {
+        out["description"] = json!(description);
+    }
+    if let Some(instructions) = &change.instructions {
+        out["instructions"] = json!(instructions);
+    }
+    out
+}
+
 /// Merge a change onto the agent as it is now and save it through the same
 /// checks as the Agents page. Returns the agent's name after the change.
 pub async fn apply_change(
@@ -3113,6 +3234,7 @@ pub async fn apply_change(
             value: None,
             inherit: Some(v.inherit),
             file: Some(v.file),
+            optional: Some(v.optional),
         })
         .collect();
     for c in change.variables {
@@ -3121,6 +3243,9 @@ pub async fn apply_change(
         } else if let Some(v) = variables.iter_mut().find(|v| v.name == c.name) {
             if let Some(secret) = c.secret {
                 v.secret = secret;
+            }
+            if let Some(optional) = c.optional {
+                v.optional = Some(optional);
             }
             if c.value.is_some() {
                 v.value = c.value;
@@ -3132,6 +3257,7 @@ pub async fn apply_change(
                 value: Some(c.value.unwrap_or_default()),
                 inherit: None,
                 file: None,
+                optional: c.optional,
             });
         }
     }
@@ -3204,7 +3330,7 @@ pub fn agents_for_chat(rows: &[AgentRow], name: Option<&str>) -> Result<Value, S
                 "model": r.model,
                 "effort": r.effort,
                 "variables": r.variables.iter().map(|v| json!({
-                    "name": v.name, "secret": v.secret, "set": v.set,
+                    "name": v.name, "secret": v.secret, "set": v.set, "optional": v.optional,
                 })).collect::<Vec<_>>(),
                 "mcp_servers": r.mcp_servers,
                 "ready": r.missing().is_empty(),
@@ -3235,17 +3361,18 @@ const PROPOSE_AGENT_TOOL: &str = "\
 - propose_agent {\"name\": \"short name\", \"description\": \"one line\", \"instructions\": \"the agent's job, \
 where to look and how, what it may run, what its answer must contain\", \"tags\": [\"{tags}, optional\"], \
 \"commands\": true, \"allowed_commands\": [\"command prefixes it may run, or \\\"*\\\" for any command\"], \
-\"variables\": [{\"name\": \"DEPLOY_HOST\", \"secret\": false, \"value\": \"staging.example.com (optional)\"}], \
+\"variables\": [{\"name\": \"DEPLOY_HOST\", \"secret\": false, \"optional\": false, \"value\": \"staging.example.com (optional)\"}], \
 \"max_calls\": 40, \"model\": \"optional\", \"effort\": \"optional\"}: PROPOSE a custom agent built from this \
-conversation, only when the person asks for an agent. A variable's value only when the person gave it; one \
-without a value is typed in afterwards on the Agents page. Nothing is created until the person presses Apply.
+conversation, only when the person asks for an agent. A variable's value only when the person gave it; a required \
+one without a value is typed in afterwards on the Agents page, while an \"optional\": true one may stay unset. \
+Nothing is created until the person presses Apply.
 - list_agents {\"name\": \"an agent's name (optional)\"}: the project's custom agents — instructions (whole \
-when named), tags, commands, allow-list, variables (names, secret or not, set or not; never values), MCP servers \
+when named), tags, commands, allow-list, variables (names, secret or not, optional or not, set or not; never values), MCP servers \
 (names). Call it before proposing a change.
 - propose_agent_change {\"agent\": \"its current name\", \"name\": \"new name\", \"description\": \"…\", \
 \"instructions\": \"the whole new instructions\", \"tags\": [], \"commands\": true, \"allowed_commands\": [], \
 \"max_calls\": 40, \"model\": \"\", \"effort\": \"\", \"variables\": [{\"name\": \"DEPLOY_HOST\", \"secret\": false, \
-\"value\": \"new value (optional)\"}, {\"name\": \"OLD_VAR\", \"remove\": true}], \"mcp_servers\": {\"mcpServers\": {}}, \
+\"optional\": false, \"value\": \"new value (optional)\"}, {\"name\": \"OLD_VAR\", \"remove\": true}], \"mcp_servers\": {\"mcpServers\": {}}, \
 \"remove_mcp_servers\": [\"name\"], \"why\": \"what the person asked\"}: PROPOSE a change to an agent, only when \
 the person asks. Give ONLY what changes: every other field, variable and MCP server stays as it is; a variable \
 listed without a value keeps its value; mcp_servers adds or replaces servers by name. Nothing changes until a \
@@ -3367,5 +3494,63 @@ mod tests {
         assert_eq!(minute_of("23:59"), Some(1439));
         assert_eq!(minute_of("24:00"), None);
         assert_eq!(minute_of("9"), None);
+    }
+
+    #[test]
+    fn long_instructions_optional_variables_and_previews_work() {
+        let long = "Step: verify cluster health and rollout metrics.\n".repeat(1_200);
+        assert!(long.chars().count() > 50_000);
+        let body = body_from_proposal(
+            &json!({
+                "name": "Deep runbook",
+                "description": "Full runbook agent",
+                "instructions": long,
+                "variables": [
+                    {"name": "CLUSTER", "secret": false, "value": "prod-eu"},
+                    {"name": "TOKEN", "secret": true, "value": "sec-token-99999"},
+                    {"name": "SLACK_WEBHOOK", "secret": true, "optional": true},
+                    {"name": "REQUIRED_LATER", "secret": false},
+                ],
+            }),
+            true,
+        )
+        .unwrap();
+        assert_eq!(body.instructions.trim(), long.trim());
+        let summary = describe_new(&body);
+        assert!(summary.contains("SLACK_WEBHOOK (optional)"), "{summary}");
+        assert!(
+            summary.contains("fill in REQUIRED_LATER on the Agents page"),
+            "{summary}"
+        );
+        assert!(
+            !summary.contains("fill in SLACK_WEBHOOK"),
+            "optional unset variable is not listed as missing: {summary}"
+        );
+
+        let preview = preview_new(&body);
+        assert_eq!(preview["instructions"], long.trim());
+        let pvars = preview["variables"].as_array().unwrap();
+        assert_eq!(pvars[0]["name"], "CLUSTER");
+        assert_eq!(pvars[0]["value"], "prod-eu");
+        assert_eq!(pvars[1]["name"], "TOKEN");
+        assert_eq!(pvars[1]["value"], HIDDEN);
+        assert!(!preview.to_string().contains("sec-token-99999"));
+        assert_eq!(pvars[2]["name"], "SLACK_WEBHOOK");
+        assert_eq!(pvars[2]["optional"], true);
+        assert_eq!(pvars[2]["set"], false);
+        assert!(pvars[2]["value"].is_null());
+
+        let change = change_from_proposal(&json!({
+            "agent": "Deep runbook",
+            "instructions": long,
+            "variables": [
+                {"name": "SLACK_WEBHOOK", "optional": false},
+                {"name": "EXTRA", "secret": false, "optional": true},
+            ],
+        }))
+        .unwrap();
+        assert_eq!(change.instructions.as_deref(), Some(long.trim()));
+        assert_eq!(change.variables[0].optional, Some(false));
+        assert_eq!(change.variables[1].optional, Some(true));
     }
 }

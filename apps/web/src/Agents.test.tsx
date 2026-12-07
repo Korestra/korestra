@@ -83,8 +83,8 @@ describe('agents', () => {
     expect(url).toBe('/api/v1/projects/p1/agents/a1')
     expect(body.instructions).toBe('Check staging and prod.')
     expect(body.variables).toEqual([
-      { name: 'DEPLOY_HOST', secret: false, inherit: true, file: false, value: 'staging.example' },
-      { name: 'KUBE_TOKEN', secret: true, inherit: true, file: false, value: HIDDEN },
+      { name: 'DEPLOY_HOST', secret: false, inherit: true, file: false, optional: false, value: 'staging.example' },
+      { name: 'KUBE_TOKEN', secret: true, inherit: true, file: false, optional: false, value: HIDDEN },
     ])
   })
 
@@ -125,6 +125,7 @@ describe('agents', () => {
     const names = screen.getAllByLabelText('Variable name')
     fireEvent.change(names[names.length - 1], { target: { value: 'KUBECONFIG' } })
     fireEvent.click(screen.getByLabelText('KUBECONFIG is a file'))
+    fireEvent.click(screen.getByLabelText('KUBECONFIG is optional'))
     const box = screen.getByLabelText('Value of KUBECONFIG')
     expect(box.tagName).toBe('TEXTAREA')
     const kube = 'apiVersion: v1\nclusters:\n  - name: prod\n\n'
@@ -132,7 +133,14 @@ describe('agents', () => {
     fireEvent.click(screen.getByTestId('save-agent'))
     await waitFor(() => expect(sent.some(([m]) => m === 'PUT')).toBe(true))
     const body = sent.find(([m]) => m === 'PUT')![2] as { variables: Array<Record<string, unknown>> }
-    expect(body.variables[2]).toEqual({ name: 'KUBECONFIG', secret: true, inherit: true, file: true, value: kube })
+    expect(body.variables[2]).toEqual({
+      name: 'KUBECONFIG',
+      secret: true,
+      inherit: true,
+      file: true,
+      optional: true,
+      value: kube,
+    })
   })
 
   it('a member runs an agent: no editing, and the run starts under the agent', async () => {
