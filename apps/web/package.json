@@ -20,7 +20,7 @@
     "test:e2e": "node e2e/run.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.2.8",
+    "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.2.7",
     "@tanstack/react-query": "^5.102.8",
     "highlight.js": "11.12.0",
