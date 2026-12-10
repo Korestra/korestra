@@ -1,7 +1,63 @@
 # Running a team installation
 
-Korestra serves a team from one VM: PostgreSQL, the `korestra` program, and a
-reverse proxy that holds the HTTPS certificate.
+Korestra serves a team from one VM: PostgreSQL (with `pgvector`), the
+`korestra` program, and a reverse proxy that holds the HTTPS certificate.
+
+## Option 1: Docker Compose
+
+Requires Docker with the Compose plugin.
+
+1. Copy the environment template and fill in the required values:
+
+   ```bash
+   cd deploy
+   cp .env.example .env
+   ```
+
+   Set in `deploy/.env` (never commit it):
+
+   - `KORESTRA_DB_PASSWORD` — password for PostgreSQL (`korestra_owner`)
+   - `KORESTRA_SECRETS_KEY` — `openssl rand -hex 32` (keep a copy; losing it loses stored credentials)
+   - `KORESTRA_OBJECT_MASTER_KEY` — `openssl rand -hex 32` (keep a copy; losing it loses stored files)
+   - `KORESTRA_PUBLIC_URL` — optional, e.g. `https://memory.example.com` (needed for fixed OAuth callbacks; set `KORESTRA_ALLOW_HTTP=on` for plain HTTP on a non-loopback address)
+
+2. Build and start PostgreSQL and Korestra:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Korestra applies database migrations and creates the non-owner `korestra_app`
+   role automatically on start. Data is kept in the `korestra-db` and
+   `korestra-data` volumes.
+
+3. Read the one-use setup code from the logs:
+
+   ```bash
+   docker compose logs korestra | grep "setup code"
+   ```
+
+   Open `http://<host>:8787` (or your HTTPS reverse proxy in front of port
+   `8787`, e.g. [`Caddyfile`](Caddyfile)), enter the setup code, and create the
+   administrator account and organization.
+
+**Updating:**
+
+```bash
+git pull
+cd deploy && docker compose up -d --build
+```
+
+**Backups:**
+
+```bash
+docker compose exec korestra korestra backup --out /var/lib/korestra/backup
+```
+
+Copy the backup directory and both keys (`KORESTRA_SECRETS_KEY`,
+`KORESTRA_OBJECT_MASTER_KEY`) off the VM.
+
+## Option 2: Build from source (systemd)
 
 1. Build the program and the web app:
 

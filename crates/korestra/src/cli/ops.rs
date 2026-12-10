@@ -180,9 +180,7 @@ pub(super) fn jobs(
     database_url: Option<String>,
     command: JobsCommand,
 ) -> Result<String, String> {
-    // Same resolution as every other command. `jobs` used to read only
-    // KORESTRA_DATABASE_URL, so with a `.env` holding DATABASE_URL, `korestra jobs
-    // run-once` refused to start while every other command worked.
+    // Same resolution as every other command.
     let database_url = resolve_database_url(database_url)?;
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     rt.block_on(async move {

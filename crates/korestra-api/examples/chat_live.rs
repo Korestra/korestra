@@ -41,8 +41,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         asked.iter().map(String::as_str).collect()
     };
-    let url =
-        korestra_domain::environment::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not set")?;
+    let url = korestra_domain::environment::var("KORESTRA_DATABASE_URL")
+        .map_err(|_| "KORESTRA_DATABASE_URL is not set")?;
     let pool = sqlx::PgPool::connect(&url).await?;
     let evidence =
         korestra_storage::EvidenceStore::open(&std::path::Path::new(&data_dir).join("evidence"))

@@ -1,8 +1,9 @@
 # Running Korestra for a team
 
 A team installation is the same program with sign-in: one organization, its
-project, and the people invited to it. `deploy/` holds a working example: a
-systemd unit and a Caddy file for one VM. This page says what each step means.
+project, and the people invited to it. `deploy/` holds working examples for
+Docker Compose and for a systemd unit with a Caddy reverse proxy. This page says
+what each step means.
 
 ## What it needs
 
@@ -24,6 +25,26 @@ machine's own (the database, keys, addresses, the readers it runs). Nothing
 that can be set in the app is read from it: the project's logins, model and
 switches are set on its Settings page, the sign-in apps on Organization →
 Sign-in apps, all sealed in the database.
+
+## Docker Compose
+
+The fastest way to run a team installation on one VM is `deploy/docker-compose.yml`,
+which starts PostgreSQL 18 (with `pgvector`) and Korestra together:
+
+```bash
+cd deploy
+cp .env.example .env
+# Fill in KORESTRA_DB_PASSWORD, KORESTRA_SECRETS_KEY, and KORESTRA_OBJECT_MASTER_KEY
+# (generate keys with `openssl rand -hex 32` and keep copies off the VM).
+docker compose up -d --build
+docker compose logs korestra | grep "setup code"
+```
+
+Korestra listens on port `8787` (configurable with `KORESTRA_PORT`), runs
+migrations automatically, and persists state in the `korestra-db` and
+`korestra-data` Docker volumes. Put an HTTPS reverse proxy (such as
+`deploy/Caddyfile`) in front of port `8787` for production use. See
+`deploy/README.md` for updates and backups.
 
 ## The first administrator
 

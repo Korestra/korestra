@@ -1228,18 +1228,11 @@ fn run(cli: Cli) -> Result<String, String> {
 }
 
 /// Resolve the ledger URL from flag or environment, failing closed.
-///
-/// `KORESTRA_DATABASE_URL` wins, then the conventional `DATABASE_URL`. The second
-/// exists because that is what a `.env` written for anything else already
-/// holds, and an operator who has one should not have to discover that this
-/// tool wanted a differently-prefixed copy of the same value.
 fn resolve_database_url(explicit: Option<String>) -> Result<String, String> {
     resolve_database_url_with(explicit, |k| korestra_domain::environment::var(k).ok())
 }
 
-/// `resolve_database_url` over any lookup. An EMPTY variable is not set — a
-/// `.env` copied from `.env.example` has `KORESTRA_DATABASE_URL=` beside a filled
-/// `DATABASE_URL`, and the empty one must not hide it.
+/// `resolve_database_url` over any lookup. An empty variable is treated as unset.
 fn resolve_database_url_with(
     explicit: Option<String>,
     lookup: impl Fn(&str) -> Option<String>,
@@ -1247,12 +1240,11 @@ fn resolve_database_url_with(
     let from_env = |k: &str| lookup(k).filter(|v| !v.trim().is_empty());
     explicit
         .or_else(|| from_env("KORESTRA_DATABASE_URL"))
-        .or_else(|| from_env("DATABASE_URL"))
         .map(|u| u.trim().to_string())
         .filter(|u| !u.is_empty())
         .ok_or_else(|| {
-            "no collection database configured; pass --database-url, or set KORESTRA_DATABASE_URL \
-             (or DATABASE_URL) — e.g. postgres://you@127.0.0.1:5432/korestra"
+            "no collection database configured; pass --database-url or set KORESTRA_DATABASE_URL \
+             — e.g. postgres://you@127.0.0.1:5432/korestra"
                 .to_string()
         })
 }
@@ -1318,15 +1310,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The ledger URL resolves from the flag, then `KORESTRA_DATABASE_URL`, then
-    /// the conventional `DATABASE_URL`, and the refusal names all of them.
-    ///
-    /// The last fallback matters in practice: a repository `.env` written for
-    /// anything else already holds `DATABASE_URL`, and an operator who has one
-    /// should not have to discover that this tool wanted a prefixed copy of
-    /// the same value.
+    /// The ledger URL resolves from the flag or `KORESTRA_DATABASE_URL`, and
+    /// the refusal names both and shows the shape.
     #[test]
-    fn the_database_url_falls_back_through_both_conventional_names() {
+    fn the_database_url_resolves_from_flag_or_env() {
         // An explicit flag always wins.
         assert_eq!(
             resolve_database_url(Some("postgres://flag/x".into())).unwrap(),
@@ -1337,12 +1324,11 @@ mod tests {
         // The refusal must name what to set AND show the shape.
         let err = resolve_database_url(Some(String::new())).unwrap_err();
         assert!(err.contains("KORESTRA_DATABASE_URL"), "{err}");
-        assert!(err.contains("DATABASE_URL"), "{err}");
         assert!(err.contains("postgres://"), "{err}");
     }
 
     #[test]
-    fn an_empty_variable_does_not_hide_the_other_one() {
+    fn empty_database_url_is_treated_as_unset() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |k: &str| {
                 pairs
@@ -1351,18 +1337,7 @@ mod tests {
                     .map(|(_, v)| v.to_string())
             }
         };
-        let both = env(&[
-            ("KORESTRA_DATABASE_URL", ""),
-            ("DATABASE_URL", "postgres://env/x"),
-        ]);
-        assert_eq!(
-            resolve_database_url_with(None, both).unwrap(),
-            "postgres://env/x"
-        );
-        let prefixed = env(&[
-            ("KORESTRA_DATABASE_URL", "postgres://p/x"),
-            ("DATABASE_URL", "postgres://d/x"),
-        ]);
+        let prefixed = env(&[("KORESTRA_DATABASE_URL", "postgres://p/x")]);
         assert_eq!(
             resolve_database_url_with(None, prefixed).unwrap(),
             "postgres://p/x"

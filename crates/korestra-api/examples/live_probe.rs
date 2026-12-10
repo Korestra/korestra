@@ -16,8 +16,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let slug = std::env::args()
         .nth(1)
         .ok_or("usage: live_probe <project-slug>")?;
-    let url =
-        korestra_domain::environment::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not set")?;
+    let url = korestra_domain::environment::var("KORESTRA_DATABASE_URL")
+        .map_err(|_| "KORESTRA_DATABASE_URL is not set")?;
     let pool = sqlx::PgPool::connect(&url).await?;
     let (tenant, project): (uuid::Uuid, uuid::Uuid) =
         sqlx::query_as("SELECT tenant_id, id FROM projects WHERE slug = $1")

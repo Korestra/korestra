@@ -921,7 +921,6 @@ pub static CATALOG: &[SettingDef] = &[
     ),
     // ---- platform: always the environment ------------------------------------------
     platform("KORESTRA_DATABASE_URL"),
-    platform("DATABASE_URL"),
     platform("KORESTRA_APP_DATABASE_URL"),
     platform("KORESTRA_DATA"),
     platform("KORESTRA_WEB_DIST"),

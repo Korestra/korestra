@@ -47,7 +47,11 @@ On the first start nobody has an account: the server prints a one-use setup
 code. Open the server, give the code, and create the administrator's account
 and the organization's name; then set the project up, choose its model and
 connect its logins on its Settings page, and invite people from the
-Organization page. [Team setup](docs/team-setup.md) covers roles, the reverse proxy,
+Organization page.
+
+To deploy with Docker Compose instead of building locally, see
+[`deploy/README.md`](deploy/README.md) (`cd deploy && cp .env.example .env && docker compose up -d --build`).
+[Team setup](docs/team-setup.md) covers roles, the reverse proxy,
 backups, and moving a one-person installation into team use (`korestra
 cutover`).
 
