@@ -27,7 +27,7 @@ hex = "0.4"
 keyring = "4"
 keyring-core = "1"
 tracing = "0.1"
-tower-http = { version = "0.6", features = ["trace", "cors", "fs"] }
+tower-http = { version = "0.7", features = ["trace", "cors", "fs"] }
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
