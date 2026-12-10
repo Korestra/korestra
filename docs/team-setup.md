@@ -7,11 +7,13 @@ what each step means.
 
 ## What it needs
 
-- PostgreSQL (the tests run 18), with a database for Korestra and an owner role
-  for it. On start Korestra creates its schema; requests run as a non-owner role,
-  so row-level security applies to every query. On a managed database whose
-  owner cannot create roles, make that login role yourself and give its URL as
-  `KORESTRA_APP_DATABASE_URL` (see `.env.example`).
+- PostgreSQL 18 (with `pgvector` recommended for Hybrid RAG), with a database
+  for Korestra and an owner role for it, passed as `KORESTRA_DATABASE_URL` (or
+  `--database-url`). On start Korestra creates its schema and derives the
+  non-owner `korestra_app` login role so row-level security applies to every
+  query. Only on a managed database whose owner cannot create roles do you make
+  that non-owner login role yourself and pass its URL separately as
+  `KORESTRA_APP_DATABASE_URL` (see [Environment Variables](/environment-variables)).
 - Two keys, each `openssl rand -hex 32`, kept outside the database:
   `KORESTRA_SECRETS_KEY` seals the logins and settings stored in the database;
   `KORESTRA_OBJECT_MASTER_KEY` seals stored files. Every process of the

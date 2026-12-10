@@ -57,13 +57,17 @@ fn render() -> String {
         "# Configuration\n\n\
          <!-- Generated from the settings catalog by `cargo test -p korestra --test \
          configuration_doc_test -- --ignored`. Do not edit by hand. -->\n\n\
-         Every setting a project can have. They are set in the app and kept in the \
-         database, sealed where they are secret: the connector logins on the Connectors page \
-         (or, where people sign in, the project's Settings → Connectors), the rest on the \
-         project's Settings page, and where people sign in the organization's model on \
-         Organization → Model. None of them is read from the environment, which holds only \
-         the machine's own settings (section 1 of `.env.example`).\n\n\
-         `.env.example` lists every variable the program reads, with its default.\n",
+         Every project-level setting Korestra supports. These keys are **stored in PostgreSQL** \
+         (sealed where they are secret) and configured in the web UI or via `korestra project settings` \
+         / `korestra connector set`: connector logins on the **Connectors** page (or, where people \
+         sign in, **Project settings → Connectors**), the rest on the project's **Settings** page, \
+         and where people sign in the organization's model on **Organization → Model**.\n\n\
+         **Not read from the environment:** Setting these keys in `.env` or your shell has no \
+         effect. Server-level environment variables (database URL, port, bind address, master keys, \
+         and reader commands) are documented in [Environment Variables](/environment-variables) and \
+         section 1 of [`.env.example`](https://github.com/Korestra/korestra/blob/main/.env.example) \
+         (or [`deploy/.env.example`](https://github.com/Korestra/korestra/blob/main/deploy/.env.example) \
+         for Docker Compose).\n",
     );
     let mut groups: Vec<&str> = Vec::new();
     for def in CATALOG {
@@ -96,7 +100,8 @@ fn render() -> String {
     if !machine.is_empty() {
         out.push_str(&format!(
             "\n## The machine's own\n\nRead from the environment only, never set on a page \
-             (see `.env.example`): {}.\n",
+             (see [Environment Variables](/environment-variables) and \
+             [`.env.example`](https://github.com/Korestra/korestra/blob/main/.env.example)): {}.\n",
             machine.join(", ")
         ));
     }

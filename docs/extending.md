@@ -19,6 +19,21 @@ stays as it is.
 The internal crates are re-exported under one name (`korestra::api`,
 `korestra::storage`, `korestra::model`, …), so a dependent names one crate.
 
+## Dependencies
+
+Add `korestra` (plus the helper crates used by your custom routes or traits) to
+your `Cargo.toml`:
+
+```toml
+[dependencies]
+korestra = { git = "https://github.com/Korestra/korestra", tag = "v0.1.0" }
+# Or, against a local checkout:
+# korestra = { path = "../korestra/crates/korestra" }
+async-trait = "0.1"
+axum = "0.8"
+serde_json = "1.0"
+```
+
 ## An example
 
 A policy that lets people read and nothing else, and one more route

@@ -8,8 +8,9 @@ decide.
 
 ## Quick start: one person
 
-You need PostgreSQL, the Rust toolchain that `rust-toolchain.toml` names, Node 26
-to build the web app once, a model endpoint (any OpenAI-compatible endpoint, or
+You need **PostgreSQL 18** (with the `pgvector` extension recommended for Hybrid
+RAG vector indexing), **Rust 1.98.1** (`rust-toolchain.toml`), **Node 26** to
+build the web app once, a model endpoint (any OpenAI-compatible endpoint, or
 Amazon Bedrock), and a login for each source you want read.
 
 ```bash
@@ -20,15 +21,20 @@ createdb korestra
 ./target/release/korestra serve --database-url postgres://you@127.0.0.1:5432/korestra
 ```
 
-Open the address it prints: there is no sign-in screen, because only this
-machine can reach it. Set the project up there (its name, what it is about,
-and links to where its knowledge lives), choose its model on Settings → Model,
-and connect GitHub, Atlassian, Slack and Google on the Connectors page. Logins
-and settings are kept, sealed, in the database; the environment holds only the
-machine's own variables ([`.env.example`](.env.example)). From a terminal, `korestra connector set`
-and `korestra project settings` set the same values (secrets on standard input).
+Open the address it prints (`http://127.0.0.1:8787` by default): there is no
+sign-in screen, because only this machine can reach it. Set the project up there
+(its name, what it is about, and links to where its knowledge lives), choose its
+model on **Settings → Model**, and connect GitHub, Atlassian, Slack and Google
+on the **Connectors** page. Logins and settings are kept, sealed, in the
+database; the environment holds only the machine's own variables
+([`.env.example`](.env.example)). From a terminal, `korestra connector set` and
+`korestra project settings` set the same values (secrets on standard input).
 
-[`examples/run-local.sh`](examples/run-local.sh) does the same with a throwaway PostgreSQL in a folder.
+[`examples/run-local.sh`](examples/run-local.sh) does the same with a throwaway
+PostgreSQL in `./.korestra-local` (listening on port `55432` by default, using
+`./target/release/korestra` automatically if `korestra` is not in `PATH`). See
+[Getting Started](docs/getting-started.md) for a step-by-step first-run
+walkthrough.
 
 ## Quick start: a team
 
@@ -49,11 +55,22 @@ and the organization's name; then set the project up, choose its model and
 connect its logins on its Settings page, and invite people from the
 Organization page.
 
-To deploy with Docker Compose instead of building locally, see
-[`deploy/README.md`](deploy/README.md) (`cd deploy && cp .env.example .env && docker compose up -d --build`).
-[Team setup](docs/team-setup.md) covers roles, the reverse proxy,
-backups, and moving a one-person installation into team use (`korestra
-cutover`).
+### Docker Compose
+
+To run PostgreSQL 18 (with `pgvector`) and Korestra together without building
+locally:
+
+```bash
+cd deploy
+cp .env.example .env
+# Fill in KORESTRA_DB_PASSWORD, KORESTRA_SECRETS_KEY, and KORESTRA_OBJECT_MASTER_KEY
+docker compose up -d --build
+docker compose logs korestra | grep "setup code"
+```
+
+See [`deploy/README.md`](deploy/README.md) and [Team setup](docs/team-setup.md)
+for updates, roles, the reverse proxy, backups, and moving a one-person
+installation into team use (`korestra cutover`).
 
 ## What it reads
 
@@ -93,11 +110,14 @@ you give it. [Connectors](docs/connectors/README.md) lists the least access each
 
 Full documentation is hosted at [docs.korestra.com](https://docs.korestra.com) and maintained directly in [`docs/`](docs/index.md):
 
+- [Getting Started](docs/getting-started.md) — prerequisites, local & Docker quickstarts, and first-run UI walkthrough
 - [Architecture](docs/architecture.md) — system layout, storage model, and data flow
-- [Configuration](docs/configuration.md) — project settings and environment variables
+- [Configuration](docs/configuration.md) — project settings stored in the database
+- [Environment Variables](docs/environment-variables.md) — server-level environment variables reference
 - [Connectors](docs/connectors/README.md) — least-privilege setup for [GitHub](docs/connectors/github.md), [Jira & Confluence](docs/connectors/atlassian.md), [Slack](docs/connectors/slack.md), and [Google Drive & Chat](docs/connectors/google.md)
 - [MCP Server](docs/mcp.md) — stdio and OAuth 2.1 Streamable HTTP integration for coding agents
-- [Team Setup](docs/team-setup.md) — shared mode, roles, reverse proxy, backups, and cutover
+- [Team Setup](docs/team-setup.md) — shared mode, Docker Compose, roles, reverse proxy, backups, and cutover
+- [Troubleshooting & FAQ](docs/troubleshooting.md) — common fixes for PostgreSQL, `pgvector`, ports, and OAuth
 - [Extending Korestra](docs/extending.md) — embedding `korestra::App` in your own Rust binary
 - Design notes: [Agent Loop](docs/design/agent-loop.md), [Verified Quotes](docs/design/verified-quotes.md), [Conflicts](docs/design/conflicts.md), [Memory & References](docs/design/memory-and-references.md), [Own Words](docs/design/own-words.md), and [Prompt Caching](docs/design/prompt-caching.md)
 

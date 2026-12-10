@@ -43,19 +43,21 @@ Korestra acts as an OAuth 2.1 Authorization Server (Authorization Code + mandato
 
 ### Option 1: Remote Streamable HTTP (recommended for clients with HTTP MCP + OAuth)
 
-Point your MCP client at your Korestra server's `/mcp` URL:
+Point your MCP client at your Korestra server's `/mcp` URL. For a **local/solo** server running on this machine, use `http://127.0.0.1:8787/mcp` (or your HTTPS team URL for shared mode):
 
 ```json
 {
   "mcpServers": {
     "korestra": {
-      "url": "https://korestra.example.com/mcp"
+      "url": "http://127.0.0.1:8787/mcp"
     }
   }
 }
 ```
 
-When the client first calls `/mcp`, Korestra responds with `401 Unauthorized` and `WWW-Authenticate: Bearer resource_metadata="https://korestra.example.com/.well-known/oauth-protected-resource"`. The client registers via `/oauth/register`, opens `/oauth/authorize` in your browser, and receives an access token and refresh token from `/oauth/token`.
+For a team server behind HTTPS, replace the URL with `https://korestra.example.com/mcp`.
+
+When the client first calls `/mcp`, Korestra responds with `401 Unauthorized` and `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource"`. The client registers via `/oauth/register`, opens `/oauth/authorize` in your browser, and receives an access token and refresh token from `/oauth/token`.
 
 ### Option 2: Stdio CLI (`korestra-mcp`)
 
@@ -68,14 +70,18 @@ cargo build --release -p korestra-mcp
 Sign in once with your Korestra URL (starts a temporary loopback callback, opens your browser for OAuth consent, and saves the access + refresh tokens to `~/.config/korestra/mcp-auth.json` with mode `0600`):
 
 ```bash
+# Local / solo server:
+./target/release/korestra-mcp login --url http://127.0.0.1:8787
+
+# Or team server:
 ./target/release/korestra-mcp login --url https://korestra.example.com
 ```
 
 Check status or revoke your token at any time:
 
 ```bash
-./target/release/korestra-mcp status --url https://korestra.example.com
-./target/release/korestra-mcp logout --url https://korestra.example.com
+./target/release/korestra-mcp status --url http://127.0.0.1:8787
+./target/release/korestra-mcp logout --url http://127.0.0.1:8787
 ```
 
 Register `korestra-mcp` as a stdio MCP server in your coding agent:
@@ -85,7 +91,7 @@ Register `korestra-mcp` as a stdio MCP server in your coding agent:
   "mcpServers": {
     "korestra": {
       "command": "/path/to/korestra-mcp",
-      "args": ["--url", "https://korestra.example.com"]
+      "args": ["--url", "http://127.0.0.1:8787"]
     }
   }
 }

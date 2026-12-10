@@ -25,6 +25,7 @@ export default defineConfig({
     },
 
     nav: [
+      { text: 'Get Started', link: '/getting-started' },
       { text: 'Architecture', link: '/architecture' },
       { text: 'Connectors', link: '/connectors/' },
       { text: 'MCP', link: '/mcp' },
@@ -37,8 +38,11 @@ export default defineConfig({
         text: 'Getting Started',
         items: [
           { text: 'Overview', link: '/' },
+          { text: 'Quickstart', link: '/getting-started' },
           { text: 'Architecture', link: '/architecture' },
-          { text: 'Configuration', link: '/configuration' },
+          { text: 'Configuration (Database)', link: '/configuration' },
+          { text: 'Environment Variables', link: '/environment-variables' },
+          { text: 'Troubleshooting & FAQ', link: '/troubleshooting' },
         ],
       },
       {

@@ -7,7 +7,10 @@ hero:
   tagline: Reads the systems your project already uses, keeps the exact bytes it saw, and answers with verified citations.
   actions:
     - theme: brand
-      text: Architecture & Guide
+      text: Get Started
+      link: /getting-started
+    - theme: alt
+      text: Architecture
       link: /architecture
     - theme: alt
       text: MCP Setup

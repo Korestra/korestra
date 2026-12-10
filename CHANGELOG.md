@@ -5,33 +5,7 @@ All notable changes to this project are written here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a breaking change to
 the public surface of the `korestra` crate raises the version.
 
-## Unreleased
-
-### Fixed
-
-- A write card (a Jira issue, a Google Doc, a Slack message) applied the draft
-  as last saved: edits not saved with Save draft were left out. Apply now saves
-  them first.
-
-### Removed
-
-- Frequent questions: the project agent's separate runs that prepared answers
-  to questions asked repeatedly in chat, the Frequent questions and Asked often
-  cards, `korestra agent faq`, `korestra agent run --faq`, the
-  `/api/v1/projects/{id}/faq` routes and the settings `KORESTRA_FAQ_EVERY_HOURS`
-  and `KORESTRA_FAQ_MIN_ASKS`. The scheduled agent is still told what people
-  ask in chat. Schema version 2 drops the questions' table. Breaking for
-  programs built on the crate: `api::faq`, `RunOptions::faq` and
-  `project_agent::FAQ_INSTRUCTION` are gone; `api::asked` holds what remains.
-- The playbook: marking the memory section "How the work is done" as steps,
-  the Memory card that did it, the chat's "Walk the playbook" box for a custom
-  agent's run, the `/api/v1/projects/{id}/playbook` routes and the run
-  request's `walk_playbook` field. A custom agent reads memory as before, and
-  its own instructions say how its work is done. The custom-agent prompt is
-  version 11. Schema version 2 drops the steps' table. Breaking for programs
-  built on the crate: `api::playbook` is gone.
-
-## 0.1.0
+## 0.1.0 — 2026-12-10
 
 The first public release.
 
