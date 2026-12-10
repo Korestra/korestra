@@ -1833,6 +1833,49 @@ impl<'t, 'a> Run<'t, 'a> {
         Ok(json!({"id": id, "status": "closed"}))
     }
 
+    pub(super) async fn list_open_loops(&mut self, call: &ToolCall) -> Result<Value, String> {
+        let query = arg(call, &["query"]);
+        let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+        let offset = call
+            .args
+            .get("offset")
+            .and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            })
+            .unwrap_or(0)
+            .max(0) as usize;
+        let rows = crate::open_loops::list_open(
+            self.pool,
+            *self.context.tenant_id.as_uuid(),
+            self.project,
+        )
+        .await?;
+        let matching: Vec<Value> = rows
+            .into_iter()
+            .filter(|v| {
+                if words.is_empty() {
+                    return true;
+                }
+                let hay = format!("{} {}", v["text"].as_str().unwrap_or(""), v["citations"])
+                    .to_lowercase();
+                words.iter().all(|w| hay.contains(w))
+            })
+            .collect();
+        let total = matching.len();
+        let page: Vec<Value> = matching
+            .into_iter()
+            .skip(offset)
+            .take(crate::open_loops::LISTED)
+            .collect();
+        let next = offset + page.len();
+        Ok(json!({
+            "loops": page,
+            "total": total,
+            "more": (next < total).then_some(next),
+        }))
+    }
+
     pub(super) async fn run_tool(&mut self, call: &ToolCall, only_compact: bool) -> (Value, bool) {
         let decoded = ToolCall {
             tool: call.tool.clone(),
@@ -1866,6 +1909,7 @@ impl<'t, 'a> Run<'t, 'a> {
             "list_open_conflicts" => self.list_open_conflicts(call).await,
             "propose_loop" => self.propose_loop(call).await,
             "close_loop" => self.close_loop(call).await,
+            "list_open_loops" => self.list_open_loops(call).await,
             "list_uploads" => self.list_uploads().await,
             "read_upload" => self.read_upload(call).await,
             "read_next_file" => self.read_next_file(call).await,

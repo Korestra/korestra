@@ -121,7 +121,7 @@ async fn a_model_smaller_than_assumed_gets_a_shorter_conversation_not_a_failure(
     let prompts = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let svc = korestra_model::ModelService::new(
         Box::new(SmallWindow {
-            limit_tokens: 6_000,
+            limit_tokens: 8_000,
             prompts: prompts.clone(),
         }),
         u64::MAX,
@@ -148,7 +148,7 @@ async fn a_model_smaller_than_assumed_gets_a_shorter_conversation_not_a_failure(
     assert_eq!(reply.mode, "model", "{reply:?}");
     let sizes = prompts.lock().unwrap().clone();
     assert!(
-        sizes.len() >= 2 && *sizes.last().unwrap() <= 6_000,
+        sizes.len() >= 2 && *sizes.last().unwrap() <= 8_000,
         "{sizes:?}"
     );
     assert!(

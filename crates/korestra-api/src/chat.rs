@@ -821,7 +821,8 @@ const CHAT_FILE_TOOL: &str = "\
 - create_file {\"name\": \"report.md\", \"content\": \"the text\", \"append\": false}: write a TEXT file (Markdown, CSV, JSON, code, \
 plain text…) the person can download under your reply. Use it when they ask for a file, document, export or script \
 (at most 5 files a reply, 1 MiB each). A long file goes in parts, each at most about 4 000 words: the first part, then \
-the same name with \"append\": true for each next part — one reply too long to finish is cut off and lost. Then say in \
+the same name with \"append\": true for each next part — one reply too long to finish is cut off and lost; the same name \
+with \"append\": false replaces the whole file. Then say in \
 your answer what the file holds. It only creates a download: nothing outside this chat changes. A file named *.svg is an image (a diagram or a chart you draw as SVG): the result gives its image_id — show it in your answer with ![caption](<image_id>).
 ";
 

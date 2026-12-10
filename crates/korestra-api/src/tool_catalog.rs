@@ -1055,6 +1055,15 @@ pub const CATALOG: &[ToolSpec] = &[
         used_by: AGENT,
     },
     ToolSpec {
+        name: "list_open_loops",
+        group: "agent",
+        summary: "Open loops beyond those listed in the prompt.",
+        how: "",
+        params: &[],
+        switchable: false,
+        used_by: AGENT,
+    },
+    ToolSpec {
         name: "list_uploads",
         group: "agent",
         summary: "Files uploaded to the project.",

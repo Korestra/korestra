@@ -500,3 +500,97 @@ async fn a_loop_closes_from_the_l_id_or_reference_of_an_item_kept_in_the_run() {
     std::fs::remove_dir_all(&f.dir).ok();
     f.pg.pool.close().await;
 }
+
+fn lists_and_closes_overflow_loop(prompt: &str) -> String {
+    match steps_so_far(prompt) {
+        0 => tools(json!([
+            {"tool": "slack_read_channel", "args": {"channel": "C777"}},
+            {"tool": "list_open_loops", "args": {"offset": 30}},
+            {"tool": "list_open_loops", "args": {"query": "beta tenant"}}
+        ])),
+        1 => {
+            let release = id_with(prompt, "UNJOINED-CHANNEL-MARKER").expect("C777 was read");
+            tools(json!([
+                {"tool": "store_reference", "args": {"id": release, "why": "the release"}}
+            ]))
+        }
+        2 => {
+            let release = id_with(prompt, "UNJOINED-CHANNEL-MARKER").expect("C777 was read");
+            let listed = results_of(prompt, "list_open_loops");
+            let id = listed[1]["loops"][0]["id"]
+                .as_str()
+                .expect("query returned beta tenant loop")
+                .to_string();
+            tools(json!([
+                {"tool": "close_loop", "args": {"id": id, "citation": release}}
+            ]))
+        }
+        _ => tools(json!([{"tool": "finish", "args": {"summary": "done"}}])),
+    }
+}
+
+#[tokio::test]
+async fn list_open_loops_lists_beyond_the_prompt_and_filters_by_query() {
+    let f = fixture().await;
+    search_everywhere(&f).await;
+    let (tenant, project) = (*f.ctx.tenant_id.as_uuid(), *f.project.as_uuid());
+    for i in 1..=30 {
+        korestra_api::open_loops::record(
+            &f.pg.pool,
+            tenant,
+            project,
+            &format!("Earlier question {i}?"),
+            &["Learlier1".into()],
+            "agent",
+        )
+        .await
+        .unwrap();
+    }
+    for text in [
+        "Alpha gateway endpoint?",
+        "Beta tenant allocation?",
+        "Gamma schedule?",
+    ] {
+        korestra_api::open_loops::record(
+            &f.pg.pool,
+            tenant,
+            project,
+            text,
+            &["Learlier2".into()],
+            "agent",
+        )
+        .await
+        .unwrap();
+    }
+    let (svc, prompts) = model(lists_and_closes_overflow_loop);
+    let report = run(&f, &svc, options(5)).await;
+    assert_eq!(report.status, "done", "{report:?}");
+
+    let first_prompt = prompts.lock().unwrap()[0].clone();
+    assert!(
+        first_prompt
+            .contains("(+3 more open loop(s) not listed here: list_open_loops {\"offset\": 30})"),
+        "prompt hints list_open_loops: {first_prompt}"
+    );
+    let listed = results_of(&prompts.lock().unwrap()[1], "list_open_loops");
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_eq!(listed[0]["total"], 33);
+    assert_eq!(listed[0]["loops"].as_array().unwrap().len(), 3);
+    assert!(listed[0]["more"].is_null());
+    assert_eq!(listed[1]["total"], 1);
+    assert!(listed[1]["loops"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Beta tenant"));
+
+    let open = korestra_api::open_loops::list_open(&f.pg.pool, tenant, project)
+        .await
+        .unwrap();
+    assert_eq!(open.len(), 32, "beta tenant loop closed");
+    assert!(!open
+        .iter()
+        .any(|v| v["text"].as_str().unwrap_or("").contains("Beta tenant")));
+
+    std::fs::remove_dir_all(&f.dir).ok();
+    f.pg.pool.close().await;
+}

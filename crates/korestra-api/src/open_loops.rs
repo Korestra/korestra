@@ -15,6 +15,8 @@ use crate::caller::{ApiError, Caller};
 use crate::AppState;
 
 const MAX_TEXT: usize = 2_000;
+/// Open loops listed in a run's prompt; the rest through `list_open_loops`.
+pub const LISTED: usize = 30;
 
 #[derive(Debug, Deserialize)]
 pub struct NewLoop {

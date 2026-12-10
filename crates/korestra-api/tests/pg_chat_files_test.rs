@@ -144,3 +144,72 @@ async fn a_chat_writes_a_file_and_only_its_owner_downloads_it() {
     std::fs::remove_dir_all(&f.dir).ok();
     f.pg.pool.close().await;
 }
+
+fn rewrites_an_appended_file(prompt: &str) -> String {
+    match steps_so_far(prompt) {
+        0 => tools(json!([
+            {"tool": "search_memory", "args": {"query": "JWT token header"}},
+            {"tool": "create_file", "args": {"name": "draft.md", "content": "OLD-1\n", "append": false}},
+            {"tool": "create_file", "args": {"name": "draft.md", "content": "OLD-2\n", "append": true}}
+        ])),
+        1 => tools(json!([
+            {"tool": "create_file", "args": {"name": "draft.md", "content": "NEW-1\n", "append": false}},
+            {"tool": "create_file", "args": {"name": "draft.md", "content": "NEW-2\n", "append": true}}
+        ])),
+        _ => {
+            let found = id_with(prompt, "`token` request header");
+            answer(json!([{"text": "Rewrote draft.md.",
+                           "citation_ids": found.into_iter().collect::<Vec<_>>()}]))
+        }
+    }
+}
+
+#[tokio::test]
+async fn create_file_with_append_false_replaces_earlier_parts() {
+    let f = fixture().await;
+    let pool = f.pg.pool.clone();
+    let s = create_session(&pool, f.ctx, f.project, "Write draft")
+        .await
+        .unwrap();
+    let (m, _) = model(rewrites_an_appended_file);
+    start_turn(
+        korestra_api::OwnedRunCtx {
+            pool: pool.clone(),
+            evidence: f.state.evidence.clone(),
+            model: (Some((m, "fake".into()))).map(|(m, n)| (m, n, None)),
+            live: None,
+            context: f.ctx,
+            project: f.project,
+            scope: None,
+        },
+        s.id,
+        "Write draft".into(),
+        OPTS,
+    )
+    .await
+    .unwrap()
+    .await
+    .unwrap();
+
+    let view = load_session(&pool, f.ctx, f.project, None, s.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let reply = view.messages[1].reply.clone().unwrap();
+    let files = reply["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "one file, not duplicated: {reply}");
+    assert_eq!(files[0]["name"], "draft.md");
+    assert_eq!(files[0]["size"], 12);
+
+    let id = files[0]["id"].as_str().unwrap();
+    let (status, _, body) = download(
+        &f.state,
+        &format!("/api/v1/projects/{}/chats/{}/files/{id}", f.project, s.id),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    assert_eq!(String::from_utf8(body).unwrap(), "NEW-1\nNEW-2\n");
+
+    std::fs::remove_dir_all(&f.dir).ok();
+    f.pg.pool.close().await;
+}

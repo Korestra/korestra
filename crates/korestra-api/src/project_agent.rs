@@ -109,6 +109,7 @@ record decides it, leave \"evidence\" out and decide by which source counts for 
 project still has history or items you have not covered yet — the next run starts at once from your notes.
 - propose_loop {\"text\": \"a promise or an unanswered question\", \"citations\": [\"L…\"]}: record it beside memory, not inside the memory document.
 - close_loop {\"id\": \"…\", \"citation\": \"L…\"}: a later item you kept (store_reference or store_items) closed it — cite its L id or the \"reference\" store_reference gave.
+- list_open_loops {\"query\": \"words (optional)\", \"offset\": 0}: OPEN LOOPS lists only the first 30; list open loops beyond those (or matching words), with their ids for close_loop.
 ";
 
 /// The `(id, quote)` pairs a call cites, however the model spelled them:
@@ -1139,16 +1140,16 @@ async fn run_locked(
     }
     let loops = crate::open_loops::prompt_lines(pool, tenant, project).await;
     if !loops.is_empty() {
-        const MAX_LOOPS_LISTED: usize = 30;
+        let listed = crate::open_loops::LISTED;
         system.push_str("\nOPEN LOOPS (beside memory; close one only from an item you kept):\n");
-        for line in loops.iter().take(MAX_LOOPS_LISTED) {
+        for line in loops.iter().take(listed) {
             system.push_str(line);
             system.push('\n');
         }
-        if loops.len() > MAX_LOOPS_LISTED {
+        if loops.len() > listed {
             system.push_str(&format!(
-                "(+{} more open loop(s) not listed here)\n",
-                loops.len() - MAX_LOOPS_LISTED
+                "(+{} more open loop(s) not listed here: list_open_loops {{\"offset\": {listed}}})\n",
+                loops.len() - listed
             ));
         }
     }
@@ -2275,6 +2276,7 @@ mod tests {
                 "finish",
                 "propose_loop",
                 "close_loop",
+                "list_open_loops",
                 "give_feedback",
                 "list_feedback",
                 "resolve_feedback",

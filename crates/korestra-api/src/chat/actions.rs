@@ -862,11 +862,6 @@ impl<'a> Agent<'_, 'a> {
                 return Ok((format!("{safe} (+{} bytes)", part.len()), out));
             }
         }
-        if self.files.len() >= MAX_CHAT_FILES {
-            return Err(format!(
-                "at most {MAX_CHAT_FILES} files a reply: put the rest in one of them"
-            ));
-        }
         if content.is_empty() {
             return Err("content is required: args {\"name\": \"…\", \"content\": \"…\"}".into());
         }
@@ -875,38 +870,59 @@ impl<'a> Agent<'_, 'a> {
                 "a file holds at most {MAX_CHAT_FILE_CHARS} characters: split it into several files"
             ));
         }
-        let name = safe_file_name(name);
+        let existing = self.files.iter().position(|(f, _)| f.name == safe);
+        if existing.is_none() && self.files.len() >= MAX_CHAT_FILES {
+            return Err(format!(
+                "at most {MAX_CHAT_FILES} files a reply: put the rest in one of them"
+            ));
+        }
         // Credential-shaped lines are left out of what the person downloads,
         // as of every reply.
         let (text, withheld) = screened(content);
-        let file = ChatFile {
-            id: Uuid::new_v4(),
-            media_type: media_type_for(&name).to_string(),
-            size: text.len(),
-            name: name.clone(),
+        let size = text.len();
+        let (file_id, file_name, media_type) = if let Some(idx) = existing {
+            let (file, old_text) = &mut self.files[idx];
+            *old_text = text;
+            file.size = size;
+            (file.id, file.name.clone(), file.media_type.clone())
+        } else {
+            let file = ChatFile {
+                id: Uuid::new_v4(),
+                media_type: media_type_for(&safe).to_string(),
+                size,
+                name: safe.clone(),
+            };
+            let info = (file.id, file.name.clone(), file.media_type.clone());
+            self.files.push((file, text));
+            info
         };
-        let size = file.size;
         // An SVG it wrote is an image the reply may show.
-        let image_id = file.media_type.starts_with("image/").then(|| {
-            let id = self.live_id(&format!("file-out:{}", file.id));
+        let image_id = media_type.starts_with("image/").then(|| {
+            let id = self.live_id(&format!("file-out:{file_id}"));
             self.images.insert(
                 id.clone(),
                 images::TurnImage {
-                    name: file.name.clone(),
-                    media_type: file.media_type.clone(),
+                    name: file_name.clone(),
+                    media_type,
                     bytes: None,
                     attachment: None,
-                    file: Some(file.id),
+                    file: Some(file_id),
                 },
             );
             id
         });
-        self.files.push((file, text));
         let mut out = serde_json::json!({
-            "created": name,
+            "created": file_name,
             "size_bytes": size,
-            "note": "the file is offered under your reply as a download; say what it holds",
+            "note": if existing.is_some() {
+                "replaced the earlier file of the same name; offered under your reply as a download"
+            } else {
+                "the file is offered under your reply as a download; say what it holds"
+            },
         });
+        if existing.is_some() {
+            out["replaced"] = serde_json::json!(true);
+        }
         if let Some(id) = image_id {
             out["image_id"] = serde_json::json!(id);
             out["note"] = serde_json::json!(format!(
@@ -916,7 +932,7 @@ impl<'a> Agent<'_, 'a> {
         if withheld > 0 {
             out["withheld_lines"] = serde_json::json!(withheld);
         }
-        Ok((format!("{name} ({size} bytes)"), out))
+        Ok((format!("{file_name} ({size} bytes)"), out))
     }
 
     /// `(outcome for the person, data for the model)` or a tool error.
