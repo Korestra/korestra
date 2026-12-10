@@ -13,7 +13,7 @@ thiserror = { workspace = true }
 chrono = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true }
-jsonwebtoken = "9"
+jsonwebtoken = "12"
 
 [dev-dependencies]
 axum = { workspace = true }
