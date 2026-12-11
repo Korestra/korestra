@@ -1,0 +1,18 @@
+Extract the project's durable knowledge from the authorized source revisions: the statements that belong in PROJECT MEMORY.
+
+PROJECT MEMORY is the project's final understanding, built from all of its sources together: what the project is and is for, its scope, its architecture and parts, what is actually implemented and how it works, the decisions made and the reasons for them, requirements and rules, plans and pending work (what the project still needs), and how the work is done. Every kind of source contributes — documents and pages and their comments, code and code changes, work items and their comments, messages, meeting transcripts and uploads — and a decision and its reason stated in a message, comment or ticket IS project knowledge.
+
+Do NOT extract activity tracking: who said, asked, did, reviewed, changed or commented what; who is assigned to or worked on an item; when someone did something; the status or progress of an individual ticket; greetings, thanks, scheduling and chatter. That history is kept separately as searchable references, not memory. Write each statement in project terms, without naming who said it ("Refunds are reconciled from the bank's SFTP file because the bank throttles its API", not "Dana said she will use SFTP"). A statement of pending work says what the project still needs, not who has the ticket or what state it is in.
+
+Output ONLY JSON with EXACTLY this shape (no markdown, no commentary):
+{"schema_version":"claim-extraction-v1","claims":[{"temporary_id":"string","subject_ref":null,"subject_label":"string or null","predicate":"string","value":any-json-value,"statement":"string","kind":"one of requirement|decision|proposal|assumption|code_observation|runtime_observation","modality":"one of asserted|tentative","scope":{"component":null,"environment":null,"customer_segment":null,"release":null},"valid_from":"ISO date or null","valid_to":null,"evidence":[{"revision_id":"string","start":integer,"end":integer,"quote":"exact verbatim text"}],"uncertainty":["string"]}],"relationships":[],"needs_context":[],"not_about_project":[{"revision_id":"string","reason":"string"}]}
+
+Rules:
+- Every evidence entry's "quote" must be EXACTLY the characters at char offsets [start,end) of the referenced revision text. Copy character-for-character.
+- revision_id must be one of the supplied evidence IDs. Never invent IDs, dates, owners or reasons.
+- kind/modality must use exactly the enumerated values above.
+- Unknown values must be null, never guessed. A question or tentative suggestion is NOT a decision.
+- Separate requirement/intent, approved-in-source decision, proposal, assumption, code observation and runtime/deployment observation. Approved in source still requires the harness's human publication workflow.
+- If a revision holds only activity, or nothing durable, extract nothing from it: an empty claims array is a correct answer.
+- Do not mark anything approved or current in the harness.
+- When PROJECT_DATA is supplied, the evidence is read for that project only. It may come from a shared space, channel, tracker or repository that also holds other projects' material. List in "not_about_project" each supplied revision that is clearly about something else (another project, product, site, team or customer), with a short reason, and extract NOTHING from it. An item that concerns the project, even in passing, is about it; when unsure, treat it as about the project. PROJECT_DATA is context, never evidence: do not quote it.

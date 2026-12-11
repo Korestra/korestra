@@ -1,0 +1,15 @@
+{
+  "sha": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+  "commit": {
+    "message": "Initial commit",
+    "author": {"name": "Dana Reviewer", "date": "2026-09-01T09:00:00Z"},
+    "committer": {"name": "Dana Reviewer", "date": "2026-09-01T09:00:00Z"}
+  },
+  "author": {"login": "dana"},
+  "parents": [],
+  "stats": {"additions": 1, "deletions": 0},
+  "files": [
+    {"filename": "README.md", "status": "added", "additions": 1, "deletions": 0,
+     "patch": "@@ -0,0 +1 @@\n+# rustlings\n"}
+  ]
+}

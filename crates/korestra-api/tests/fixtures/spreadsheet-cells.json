@@ -1,0 +1,11 @@
+[
+  {
+    "id": "SC-001",
+    "question": "What is the capacity of the Dahej plant?",
+    "sheet": "Plants",
+    "query": "Dahej",
+    "expected_citation": "Sheet Plants, row 2",
+    "expected_cell": {"header": "Capacity", "value": "1200"},
+    "absent": ["Surat", "9900"]
+  }
+]

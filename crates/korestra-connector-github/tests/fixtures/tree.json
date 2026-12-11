@@ -1,0 +1,15 @@
+{
+  "sha": "aaaa1111bbbb2222cccc3333dddd4444eeee5555",
+  "truncated": false,
+  "tree": [
+    { "path": "README.md", "mode": "100644", "type": "blob", "sha": "r1", "size": 4096 },
+    { "path": "src/main.rs", "mode": "100644", "type": "blob", "sha": "m1", "size": 1200 },
+    { "path": "src", "mode": "040000", "type": "tree", "sha": "t1" },
+    { "path": ".env", "mode": "100644", "type": "blob", "sha": "s1", "size": 40 },
+    { "path": "assets/logo.png", "mode": "100644", "type": "blob", "sha": "b1", "size": 900 },
+    { "path": "target/debug/app", "mode": "100644", "type": "blob", "sha": "x1", "size": 999 },
+    { "path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": "g1", "size": 300 },
+    { "path": "huge.rs", "mode": "100644", "type": "blob", "sha": "h1", "size": 9000000 },
+    { "path": "docs/spec.md", "mode": "100644", "type": "blob", "sha": "d1", "size": 200 }
+  ]
+}

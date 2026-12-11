@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "id": "2101",
+      "spaceId": 11101,
+      "status": "current",
+      "title": "Zed regression notes",
+      "parentId": "2001",
+      "parentType": "page",
+      "version": { "number": 1, "createdAt": "2026-09-17T09:30:00.000Z", "authorId": "712020:owner" },
+      "_links": { "webui": "/spaces/WIKI/pages/2101/Zed+regression+notes" }
+    }
+  ],
+  "_links": {
+    "base": "https://example.atlassian.net/wiki",
+    "next": "/api/v2/pages?space-id=11101&limit=50&cursor=abc123def456",
+    "self": "https://example.atlassian.net/wiki/api/v2/pages?space-id=11101&limit=50"
+  }
+}

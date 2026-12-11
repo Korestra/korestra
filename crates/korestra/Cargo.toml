@@ -1,0 +1,44 @@
+[package]
+name = "korestra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Project memory with verified quotes for one project: the program and the library that embeds it"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "korestra"
+path = "src/main.rs"
+
+[dependencies]
+korestra-domain = { workspace = true }
+korestra-api = { workspace = true }
+korestra-storage = { workspace = true }
+korestra-mcp = { workspace = true }
+korestra-mcp-client = { workspace = true }
+korestra-model = { workspace = true }
+korestra-connectors = { workspace = true }
+korestra-connector-confluence = { workspace = true }
+korestra-connector-github = { workspace = true }
+korestra-connector-google = { workspace = true }
+korestra-connector-http = { workspace = true }
+korestra-connector-jira = { workspace = true }
+korestra-connector-slack = { workspace = true }
+korestra-attachments = { workspace = true }
+korestra-exec = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+chrono = { workspace = true }
+iana-time-zone = "0.1"
+uuid = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

@@ -1,0 +1,31 @@
+# Build output
+/target/
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+coverage/
+
+# Data directories and local databases: evidence, sealed logins, keys
+/.*-data/
+/.korestra-local/
+*.pgdump
+secrets.key
+
+# Credentials: never committed. .env.example lists every variable.
+.env
+.env.*
+!.env.example
+
+# Browser test output
+/apps/web/test-results/
+/apps/web/playwright-report/
+
+# Editors and systems
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/

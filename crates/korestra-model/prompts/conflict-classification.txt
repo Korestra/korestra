@@ -1,0 +1,14 @@
+Compare each CANDIDATE assertion with the RELATED assertions paired with it in PAIRS. A RELATED assertion is either approved project memory (status "approved") or a proposal still waiting for review (status "pending").
+
+Output ONLY JSON with EXACTLY this shape (no markdown, no commentary):
+{"schema_version":"conflict-classification-v1","comparisons":[{"candidate_id":"K1","related_id":"N1","relationship":"one of duplicate|corroboration|elaboration|scoped_variation|historical_transition|possible_supersession|contradiction|intent_implementation_drift|insufficient_evidence|unrelated","scope_comparison":"string","time_comparison":"string","reason":"string","missing_information":["string"],"reviewer_question":"string"}]}
+
+Rules:
+- Return exactly one comparison for every pair in PAIRS and no others. Use only the supplied ids.
+- First compare subject identity, scope (component, environment, customer segment, release), modality and effective time. Then classify:
+  duplicate: the same meaning. corroboration: the same meaning, stated independently. elaboration: compatible added detail about the same thing. scoped_variation: different values that can both hold in different scopes. historical_transition: the related one held earlier and the candidate replaced it, with timing that shows it. possible_supersession: the candidate may replace the related one. contradiction: both cannot be true at the same time for the same scope. intent_implementation_drift: a decision or requirement disagrees with an observation of the code. insufficient_evidence: related, but you cannot tell how. unrelated: about different things.
+- Recency, repetition or the name of a source never decides which one is correct. Do not choose a winner.
+- When dates or scope are unknown, say so in missing_information and ask the reviewer one concrete question in reviewer_question instead of inventing an interval.
+- Use scoped_variation only when both statements hold at the same time, each in its own scope (another environment, branch, customer, region, release); two statements that are simply compatible are elaboration or unrelated.
+- A person reads reason, scope_comparison, time_comparison, missing_information and reviewer_question. Write each as one short sentence (at most 25 words), leave scope_comparison or time_comparison empty when it adds nothing to reason, and give at most 2 missing_information items — only what would decide it. Never write the ids in them: say "the new statement" and "the recorded statement" (or "the other statement" when the related one is still pending).
+- Do not resolve, approve or publish anything.

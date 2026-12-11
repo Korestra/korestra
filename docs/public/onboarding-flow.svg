@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 210" role="img" aria-label="Korestra first-run onboarding and data flow">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <style>
+      .box { fill: #f8fafc; stroke: #334155; stroke-width: 1.5; rx: 10; }
+      .accent { fill: #eff6ff; stroke: #2563eb; stroke-width: 1.75; rx: 10; }
+      .title { font: 600 14px system-ui, -apple-system, sans-serif; fill: #0f172a; }
+      .sub { font: 400 12px system-ui, -apple-system, sans-serif; fill: #475569; }
+      .step { font: 700 11px system-ui, -apple-system, sans-serif; fill: #2563eb; }
+      .line { stroke: #64748b; stroke-width: 1.75; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect x="16" y="30" width="180" height="140" class="box"/>
+  <text x="32" y="56" class="step">STEP 1</text>
+  <text x="32" y="78" class="title">Start Korestra</text>
+  <text x="32" y="102" class="sub">PostgreSQL 18 + pgvector</text>
+  <text x="32" y="120" class="sub">Local binary or</text>
+  <text x="32" y="138" class="sub">Docker Compose (:8787)</text>
+
+  <line x1="196" y1="100" x2="228" y2="100" class="line"/>
+
+  <rect x="232" y="30" width="180" height="140" class="box"/>
+  <text x="248" y="56" class="step">STEP 2</text>
+  <text x="248" y="78" class="title">Project &amp; Model</text>
+  <text x="248" y="102" class="sub">Create project &amp; links</text>
+  <text x="248" y="120" class="sub">Settings → Model</text>
+  <text x="248" y="138" class="sub">(OpenAI, Bedrock, Ollama)</text>
+
+  <line x1="412" y1="100" x2="444" y2="100" class="line"/>
+
+  <rect x="448" y="30" width="180" height="140" class="box"/>
+  <text x="464" y="56" class="step">STEP 3</text>
+  <text x="464" y="78" class="title">Connect Sources</text>
+  <text x="464" y="102" class="sub">Read-only API logins</text>
+  <text x="464" y="120" class="sub">GitHub, Jira, Confluence,</text>
+  <text x="464" y="138" class="sub">Slack, Google Drive/Chat</text>
+
+  <line x1="628" y1="100" x2="660" y2="100" class="line"/>
+
+  <rect x="664" y="30" width="180" height="140" class="accent"/>
+  <text x="680" y="56" class="step">STEP 4</text>
+  <text x="680" y="78" class="title">Ask &amp; Verify</text>
+  <text x="680" y="102" class="sub">Chat with exact quotes</text>
+  <text x="680" y="120" class="sub">Review conflicts in Inbox</text>
+  <text x="680" y="138" class="sub">Connect coding agents (MCP)</text>
+</svg>

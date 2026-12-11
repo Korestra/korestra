@@ -1,0 +1,17 @@
+{
+  "results": [
+    {
+      "id": "11101",
+      "key": "WIKI",
+      "name": "Korestra Trading Sandbox",
+      "type": "global",
+      "status": "current",
+      "description": { "value": "", "representation": "storage" },
+      "_links": { "webui": "/spaces/WIKI" }
+    }
+  ],
+  "_links": {
+    "base": "https://example.atlassian.net/wiki",
+    "self": "/api/v2/spaces?limit=50"
+  }
+}

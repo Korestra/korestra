@@ -1,0 +1,13 @@
+{
+  "results": [
+    {
+      "operation": "read",
+      "restrictions": {
+        "user": { "results": [], "size": 0 },
+        "group": { "results": [ { "id": "9", "name": "trading-desk" } ], "size": 1 }
+      }
+    }
+  ],
+  "size": 1,
+  "limit": 50
+}

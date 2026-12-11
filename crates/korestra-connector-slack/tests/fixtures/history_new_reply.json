@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "channel": "C001GENERAL",
+  "messages": [
+    {
+      "ts": "1758001200.000300",
+      "user": "U2BOB",
+      "text": "Flag verified on staging; soak clean so far.",
+      "type": "message",
+      "thread_ts": "1758000000.000100"
+    }
+  ],
+  "has_more": false,
+  "response_metadata": { "next_cursor": "" }
+}

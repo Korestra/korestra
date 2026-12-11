@@ -1,0 +1,14 @@
+{
+  "issues": [
+    {
+      "key": "PLAT-1",
+      "fields": {
+        "summary": "Demo issue",
+        "updated": "2026-08-02T10:00:00.000+0000"
+      }
+    }
+  ],
+  "total": 1,
+  "startAt": 0,
+  "maxResults": 50
+}
