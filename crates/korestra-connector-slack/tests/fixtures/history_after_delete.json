@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "channel": "C001GENERAL",
+  "messages": [
+    {
+      "ts": "1758000000.000100",
+      "user": "U1ALICE",
+      "text": "We ship the payments fix behind a flag on Thursday.",
+      "type": "message"
+    }
+  ],
+  "has_more": false,
+  "response_metadata": { "next_cursor": "" }
+}

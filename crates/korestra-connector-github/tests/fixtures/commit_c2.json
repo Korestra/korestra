@@ -1,0 +1,17 @@
+{
+  "sha": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+  "commit": {
+    "message": "Switch rate limiter to token bucket\n\nLeaky bucket dropped bursts from the mobile client.",
+    "author": {"name": "Dana Reviewer", "date": "2026-09-02T10:15:00Z"},
+    "committer": {"name": "Dana Reviewer", "date": "2026-09-02T10:16:00Z"}
+  },
+  "author": {"login": "dana"},
+  "parents": [{"sha": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"}],
+  "stats": {"additions": 4, "deletions": 2},
+  "files": [
+    {"filename": "src/limiter.rs", "status": "modified", "additions": 3, "deletions": 2,
+     "patch": "@@ -1,4 +1,5 @@\n-let limiter = LeakyBucket::new(100);\n+// token bucket absorbs mobile bursts\n+let limiter = TokenBucket::new(150);\n"},
+    {"filename": ".env", "status": "modified", "additions": 1, "deletions": 0,
+     "patch": "@@ -1 +1,2 @@\n+API_TOKEN=do-not-record-me\n"}
+  ]
+}

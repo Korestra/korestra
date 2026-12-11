@@ -1,0 +1,57 @@
+[package]
+name = "korestra-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Korestra's HTTP API, chat, agents and workers"
+
+[dependencies]
+futures-util = "0.3"
+korestra-domain = { workspace = true }
+korestra-storage = { workspace = true }
+korestra-model = { path = "../korestra-model" }
+sqlx = { workspace = true }
+korestra-connectors = { workspace = true }
+korestra-connector-github = { workspace = true }
+korestra-connector-jira = { workspace = true }
+korestra-connector-http = { workspace = true }
+korestra-attachments = { workspace = true }
+korestra-connector-slack = { workspace = true }
+korestra-connector-confluence = { workspace = true }
+korestra-connector-google = { workspace = true }
+reqwest = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+chacha20poly1305 = "0.10"
+libc = "0.2"
+korestra-mcp = { workspace = true }
+korestra-mcp-client = { workspace = true }
+korestra-exec = { workspace = true }
+argon2 = "0.5"
+hkdf = "0.12"
+tower = { version = "0.5", features = ["util"] }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+http-body-util = "0.1"
+base64 = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+reqwest = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+lopdf = "0.42"
+zip = { version = "9", default-features = false, features = ["deflate"] }

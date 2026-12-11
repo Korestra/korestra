@@ -1,0 +1,16 @@
+{
+  "id": "2001",
+  "status": "current",
+  "title": "Trading Ops Runbook",
+  "spaceId": "11101",
+  "parentId": null,
+  "version": { "number": 1, "createdAt": "2026-09-17T10:00:00.000Z", "authorId": "712020:owner", "message": "initial" },
+  "body": {
+    "storage": {
+      "value": "<h2>Trading Ops Runbook</h2><p>Daily operating procedure for the sandbox trading stack.</p><ul><li>Check gateway health before session start.</li><li>Reconcile fills against the blotter at close.</li></ul><p>Escalation: <ac:link href=\"https://example.test/runbook\"><ac:link-body>on-call doc</ac:link-body></ac:link></p>",
+      "representation": "storage"
+    }
+  },
+  "ancestors": [],
+  "_links": { "webui": "/spaces/WIKI/pages/2001/Trading+Ops+Runbook" }
+}

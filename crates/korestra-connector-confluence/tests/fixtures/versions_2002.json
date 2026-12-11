@@ -1,0 +1,41 @@
+{
+  "results": [
+    {
+      "number": 2,
+      "message": "p99 regression note",
+      "minorEdit": false,
+      "authorId": "712020:owner",
+      "createdAt": "2026-09-17T12:00:00.000Z",
+      "page": {
+        "id": "2002",
+        "title": "Order execution latency",
+        "body": {
+          "storage": {
+            "representation": "storage",
+            "value": "<h3>Order execution latency</h3><p>Measured on the sandbox harness: submit-to-ack p50 45ms, p99 180ms.</p><p>2026-09-17: p99 regressed to 310ms during the reconnect storm.</p>"
+          }
+        }
+      }
+    },
+    {
+      "number": 1,
+      "message": "initial",
+      "minorEdit": false,
+      "authorId": "712020:editor",
+      "createdAt": "2026-09-17T10:05:00.000Z",
+      "page": {
+        "id": "2002",
+        "title": "Order execution latency",
+        "body": {
+          "storage": {
+            "representation": "storage",
+            "value": "<h3>Order execution latency</h3><p>Measured on the sandbox harness: submit-to-ack p50 45ms, p99 180ms.</p>"
+          }
+        }
+      }
+    }
+  ],
+  "_links": {
+    "base": "https://example.atlassian.net/wiki"
+  }
+}

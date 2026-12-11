@@ -1,0 +1,53 @@
+# Korestra team mode on one VM: PostgreSQL (with pgvector) and Korestra (the
+# API, the web UI, and scheduled runs in one process), published on port 8787.
+#
+#   cd deploy && cp .env.example .env     # fill it in; never commit it
+#   docker compose up -d --build
+#   docker compose logs korestra | grep "setup code"
+#
+# Korestra migrates the database and creates its non-owner role `korestra_app`
+# itself on start. Put a reverse proxy with HTTPS in front of port 8787 for
+# production use.
+
+name: korestra
+
+services:
+  db:
+    # pg18-trixie, not pg18: postgres:18 is Debian trixie (glibc 2.41) while
+    # the plain pgvector pg18 tag is bookworm (glibc 2.36) — using trixie
+    # avoids collation version mismatch warnings with postgres:18 volumes.
+    image: pgvector/pgvector:pg18-trixie
+    environment:
+      POSTGRES_DB: korestra
+      POSTGRES_USER: korestra_owner
+      POSTGRES_PASSWORD: ${KORESTRA_DB_PASSWORD:?set KORESTRA_DB_PASSWORD in .env}
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/docker.
+      - korestra-db:/var/lib/postgresql
+      # First start only: enables the pgvector extension in the korestra database.
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U korestra_owner -d korestra"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  korestra:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      db: {condition: service_healthy}
+    env_file: .env
+    environment:
+      # The owner's URL: Korestra applies migrations, then serves as korestra_app.
+      KORESTRA_DATABASE_URL: postgres://korestra_owner:${KORESTRA_DB_PASSWORD}@db:5432/korestra
+    ports:
+      - "${KORESTRA_PORT:-8787}:8787"
+    volumes:
+      - korestra-data:/var/lib/korestra
+    restart: unless-stopped
+
+volumes:
+  korestra-db:
+  korestra-data:

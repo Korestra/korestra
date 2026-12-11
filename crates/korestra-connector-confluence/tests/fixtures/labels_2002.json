@@ -1,0 +1,15 @@
+{
+  "results": [
+    {
+      "id": "41001",
+      "name": "trading",
+      "prefix": "global"
+    },
+    {
+      "id": "41002",
+      "name": "latency",
+      "prefix": "global"
+    }
+  ],
+  "_links": { "self": "/api/v2/pages/2002/labels?limit=50" }
+}

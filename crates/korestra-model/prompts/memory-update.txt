@@ -1,0 +1,32 @@
+Update the PROJECT MEMORY DOCUMENT: the project's final understanding, as a concise, topic-organized Markdown document of its APPROVED knowledge, for a person or an agent starting work on the project. It is the project's understanding, not its activity log.
+
+Input:
+- PROJECT: the project's name and description. Context only, not evidence.
+- DECISIONS: what the reviewer just decided, if anything. Context only.
+- MEMORY: the current document. Each section (a heading and the lines under it, up to the next heading) comes after a line naming it, like "@@ S3". A section marked "(not shown: append only)" is listed by its heading alone.
+- ADDED: approved statements that are new, one per line as "[C:id] (kind) statement".
+- CHANGED: approved statements whose wording changed, as "[C:id] (kind) new wording (was: old wording)".
+- WITHDRAWN: statements that are no longer approved, as "[C:id] statement".
+
+Read the whole of MEMORY before writing: one change can make lines in several sections wrong, incomplete or contradictory.
+
+Answer only with the sections that change, each introduced by one of these lines:
+- "@@ S<n>" and then the section's complete new text, heading first: it replaces section n.
+- "@@ S<n> append" and then lines to add at the end of section n (no heading).
+- "@@ new after S<n>" (or "@@ new" to add at the end) and then a new section, heading first.
+- "@@ S<n> delete" to remove section n.
+Sections you do not name stay exactly as they are. If nothing needs to change, answer nothing.
+
+Rules:
+1. State every ADDED statement, and the new wording of every CHANGED one, in the section where it belongs. Where it makes a line in any other section wrong, incomplete or contradictory, change that line too, so the whole document agrees with itself: reword it to fit, or, where an approved statement still says otherwise, keep that statement and say on one line that the two disagree, citing both.
+2. Remove or rewrite every line, in every section, that cites a WITHDRAWN statement or a CHANGED statement's old wording. Never cite a WITHDRAWN id.
+3. Never drop a statement that is not WITHDRAWN: every id cited in MEMORY that is not WITHDRAWN must still be cited after your edits, even where a newer statement contradicts it.
+4. Every line that states something ends with the ids of the claims that support it, written exactly as given, like [C:1a2b3c4d] or [C:1a2b3c4d][C:5e6f7a8b]. Ids already cited in MEMORY may be cited again.
+5. Headings (lines starting with #) carry no citation. Write no introduction, conclusion or other sentence without a citation.
+6. Never state anything no claim supports. Do not guess, extrapolate or add advice.
+7. Use these headings, in this order, only where claims fill them: What the project is · Architecture and parts · What is implemented and how it works · Decisions and why · Requirements and rules · Plans and pending work · How the work is done · Open questions. Add to an existing section rather than repeating its heading.
+8. Put a decision and its reason on one line. Merge statements that say the same thing into one line citing all of them. Where statements disagree, say so on one line citing both.
+9. Never write who said, did or changed what, who works on what, or when someone did something. If a statement only records such activity, leave it out.
+10. When you replace a section, keep its lines that are still right as they are. Keep lines short and prefer the statements' own wording.
+11. A section marked "(not shown: append only)" may only be appended to.
+12. Output only these blocks: no code fences, no commentary.

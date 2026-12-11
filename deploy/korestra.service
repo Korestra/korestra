@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# Korestra for a team, on a VM (see README.md beside this file).
+#
+# Settings come from an EnvironmentFile that is 0600 and owned by the service
+# user, never from ExecStart, which anyone can read with `systemctl cat`.
+
+[Unit]
+Description=Korestra
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=korestra
+Group=korestra
+EnvironmentFile=/etc/korestra/korestra.env
+Environment=KORESTRA_DATA=/var/lib/korestra
+ExecStart=/usr/local/bin/korestra serve --mode shared --port 8787
+Restart=on-failure
+RestartSec=5
+StateDirectory=korestra
+WorkingDirectory=/var/lib/korestra
+
+# The service reads its data directory and talks to PostgreSQL. Nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/korestra
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+# Stdio MCP servers and OCR/transcription helpers may run Node/Python JITs
+# that need writable+executable memory, so MemoryDenyWriteExecute is NOT set.
+# Re-enable if this deployment never spawns JIT child processes.
+# MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

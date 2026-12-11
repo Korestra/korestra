@@ -1,0 +1,25 @@
+[package]
+name = "korestra-attachments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Turning uploaded and attached files into text for Korestra"
+
+# What Korestra reads out of a file a person attaches to a chat:
+# text,
+# PDF, Office documents, zip listings and images made fit for a model. Pure
+# and synchronous; the caller runs it off the async runtime.
+
+[dependencies]
+korestra-connectors = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+pdf-extract = "0.12"
+lopdf = "0.42"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+calamine = "0.36"
+quick-xml = "0.41"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+
+[dev-dependencies]

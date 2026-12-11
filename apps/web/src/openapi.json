@@ -1,0 +1,1666 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Korestra API",
+    "description": "HTTP API specification for project memory, sources, chat, agents, and maintenance.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/maintenance/backups/verify": {
+      "post": {
+        "tags": [
+          "maintenance"
+        ],
+        "operationId": "op_verify_backup",
+        "responses": {
+          "200": {
+            "description": "Read-only backup verification result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupVerification"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/maintenance/status": {
+      "get": {
+        "tags": [
+          "maintenance"
+        ],
+        "operationId": "op_maintenance_status",
+        "responses": {
+          "200": {
+            "description": "Maintenance and backup readiness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/project": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_get_the_project",
+        "responses": {
+          "200": {
+            "description": "Active project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No project configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_get_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_delete_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project deleted and tombstoned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/agent/instructions": {
+      "put": {
+        "tags": [
+          "agent"
+        ],
+        "operationId": "op_put_agent_instructions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentInstructionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Project agent instructions updated"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/archive": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_archive_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecycleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/chats": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "operationId": "op_create_chat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Chat session created and turn started"
+          },
+          "400": {
+            "description": "Invalid chat request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/chats/{session_id}": {
+      "put": {
+        "tags": [
+          "chat"
+        ],
+        "operationId": "op_rename_chat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Chat session UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Chat renamed"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/chats/{session_id}/compact": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "operationId": "op_compact_chat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Chat session UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatCompactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Compaction started"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/discovery": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "operationId": "op_get_discovery",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project discovery view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/exports/preview": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_export_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export audience preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/feedback/{feedback_id}": {
+      "patch": {
+        "tags": [
+          "agent"
+        ],
+        "operationId": "op_decide_feedback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "description": "Feedback UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Feedback status updated"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/manifest": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_get_manifest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project manifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectManifest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/references/search": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "op_search_references",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Hybrid reference search results"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/unarchive": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "op_unarchive_project",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project unarchived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecycleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/uploads": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "operationId": "op_list_uploads",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Project UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uploaded document receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UploadReceipt"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "operationId": "op_healthz",
+        "responses": {
+          "200": {
+            "description": "Service liveness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentInstructionsRequest": {
+        "type": "object",
+        "description": "Body for `PUT /api/v1/projects/{id}/agent/instructions`.",
+        "required": [
+          "instructions"
+        ],
+        "properties": {
+          "instructions": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiErrorBody": {
+        "type": "object",
+        "description": "Standard JSON error body returned on HTTP 4xx/5xx responses.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "BackupSummary": {
+        "type": "object",
+        "description": "One backup archive summary entry in [`MaintenanceStatus`].",
+        "required": [
+          "name",
+          "readable"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "evidence_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "evidence_objects": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "readable": {
+            "type": "boolean"
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "tables": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BackupVerification": {
+        "type": "object",
+        "description": "Result of a read-only backup verification (`POST /api/v1/maintenance/backups/verify`).",
+        "required": [
+          "verified",
+          "archive"
+        ],
+        "properties": {
+          "archive": {
+            "type": "string"
+          },
+          "evidence_objects": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "note": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "suppression_tables_present": {
+            "type": "boolean"
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChatCompactRequest": {
+        "type": "object",
+        "description": "Body for `POST /api/v1/projects/{id}/chats/{session_id}/compact`.",
+        "properties": {
+          "focus": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatRenameRequest": {
+        "type": "object",
+        "description": "Body for `PUT /api/v1/projects/{id}/chats/{session_id}`.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatSendRequest": {
+        "type": "object",
+        "description": "Body for `POST /api/v1/projects/{id}/chats` and `.../messages`.",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effort": {
+            "type": "string"
+          },
+          "include_pending": {
+            "type": "boolean"
+          },
+          "include_sources": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "DeleteInvalidated": {
+        "type": "object",
+        "description": "Server-computed invalidation counts returned on project deletion.",
+        "properties": {
+          "claims_suppressed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "jobs_cancelled": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "note": {
+            "type": "string"
+          },
+          "projections_dropped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "schedules_disabled": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "DeleteResponse": {
+        "type": "object",
+        "description": "Response returned when a project is deleted (`DELETE /api/v1/projects/{id}`).",
+        "required": [
+          "lifecycle",
+          "invalidated",
+          "evidence_retained"
+        ],
+        "properties": {
+          "evidence_retained": {
+            "type": "boolean"
+          },
+          "invalidated": {
+            "$ref": "#/components/schemas/DeleteInvalidated"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/ProjectLifecycleState"
+          }
+        }
+      },
+      "DiscoveryFoundItem": {
+        "type": "object",
+        "description": "One discovered item in [`DiscoveryView`].",
+        "required": [
+          "provider",
+          "container",
+          "id",
+          "title",
+          "url",
+          "term",
+          "in_link",
+          "found_at",
+          "verdict",
+          "reason"
+        ],
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "found_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "in_link": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "term": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verdict": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DiscoveryVerdict"
+              }
+            ]
+          }
+        }
+      },
+      "DiscoveryLink": {
+        "type": "object",
+        "description": "Per-link relevance counts in [`DiscoveryView`].",
+        "required": [
+          "id",
+          "url",
+          "provider",
+          "container",
+          "kind",
+          "label",
+          "about_project",
+          "set_aside"
+        ],
+        "properties": {
+          "about_project": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "container": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "set_aside": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveryProfile": {
+        "type": "object",
+        "description": "Search profile stored for discovery.",
+        "required": [
+          "names",
+          "topics",
+          "decided_by",
+          "note",
+          "updated_at"
+        ],
+        "properties": {
+          "decided_by": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveryToolStatus": {
+        "type": "object",
+        "description": "Per-connector discovery run status.",
+        "required": [
+          "provider",
+          "at",
+          "skipped",
+          "error",
+          "found",
+          "stored",
+          "in_links"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "found": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_links": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "provider": {
+            "type": "string"
+          },
+          "skipped": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stored": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DiscoveryVerdict": {
+        "type": "string",
+        "description": "Relevance verdict on a discovered item.",
+        "enum": [
+          "relevant",
+          "not_relevant"
+        ]
+      },
+      "DiscoveryView": {
+        "type": "object",
+        "description": "Discovery state for a project (`GET /api/v1/projects/{id}/discovery`).",
+        "required": [
+          "profile",
+          "wide",
+          "shared_mode",
+          "tools",
+          "links",
+          "found",
+          "found_total"
+        ],
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryFoundItem"
+            }
+          },
+          "found_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryLink"
+            }
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DiscoveryProfile"
+              }
+            ]
+          },
+          "shared_mode": {
+            "type": "boolean"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryToolStatus"
+            }
+          },
+          "wide": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportPreview": {
+        "type": "object",
+        "description": "Server-computed export audience preview (`POST /api/v1/projects/{id}/exports/preview`).",
+        "required": [
+          "refused",
+          "audience"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "contents": {
+            "type": "string"
+          },
+          "excluded_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "included_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "refusal_reason": {
+            "type": "string"
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FeedbackDecisionRequest": {
+        "type": "object",
+        "description": "Body for `PATCH /api/v1/projects/{id}/feedback/{feedback_id}`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "description": "Health response (`GET /healthz`).",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LifecycleResponse": {
+        "type": "object",
+        "description": "Lifecycle response for archive / unarchive transitions.",
+        "required": [
+          "lifecycle"
+        ],
+        "properties": {
+          "collection_resumed": {
+            "type": "boolean"
+          },
+          "collection_stopped": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/ProjectLifecycleState"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "LinkProvider": {
+        "type": "string",
+        "description": "Supported external source link providers.",
+        "enum": [
+          "github",
+          "jira",
+          "confluence",
+          "slack",
+          "google_drive",
+          "google_chat"
+        ]
+      },
+      "MaintenanceServiceStatus": {
+        "type": "object",
+        "description": "OS service-manager status in [`MaintenanceStatus`].",
+        "required": [
+          "manager",
+          "installed",
+          "unit_path"
+        ],
+        "properties": {
+          "install_command": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "manager": {
+            "type": "string"
+          },
+          "unit_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MaintenanceStatus": {
+        "type": "object",
+        "description": "Recovery readiness as seen by the server (`GET /api/v1/maintenance/status`).",
+        "required": [
+          "ledger_configured",
+          "schema_version",
+          "supported_schema_version",
+          "upgrade_needed",
+          "data_dir",
+          "backup_root",
+          "backups",
+          "service",
+          "restore_note"
+        ],
+        "properties": {
+          "backup_root": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupSummary"
+            }
+          },
+          "data_dir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ledger_configured": {
+            "type": "boolean"
+          },
+          "restore_note": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "service": {
+            "$ref": "#/components/schemas/MaintenanceServiceStatus"
+          },
+          "supported_schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "upgrade_needed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ManifestComponent": {
+        "type": "object",
+        "description": "One component entry inside [`ProjectManifest`].",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "relative_path"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ManifestProject": {
+        "type": "object",
+        "description": "Core project identity section of [`ProjectManifest`].",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "local_path",
+          "owners",
+          "reviewers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "local_path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ManifestSettings": {
+        "type": "object",
+        "description": "Settings snapshot inside [`ProjectManifest`].",
+        "required": [
+          "settings_version",
+          "inclusion_patterns",
+          "exclusion_patterns",
+          "archived"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "exclusion_patterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inclusion_patterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "settings_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ManifestSync": {
+        "type": "object",
+        "description": "Sync policy section inside [`ProjectManifest`].",
+        "required": [
+          "interval_hours",
+          "catch_up_on_start",
+          "timezone"
+        ],
+        "properties": {
+          "catch_up_on_start": {
+            "type": "boolean"
+          },
+          "interval_hours": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "description": "Project record returned by `/api/v1/project` and `/api/v1/projects/{id}`.",
+        "required": [
+          "tenant_id",
+          "id",
+          "name",
+          "slug",
+          "local_path",
+          "archived",
+          "settings_version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/ProjectAccess"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "What the project is about; agents read it first."
+          },
+          "id": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/ProjectLifecycleState",
+            "description": "Canonical lifecycle state from the SQL ledger, when configured."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectLink"
+            },
+            "description": "Where the project's knowledge lives (`/api/v1/projects/{id}/links`)."
+          },
+          "local_path": {
+            "type": "string",
+            "description": "Dedicated folder for the project (`PROJECT.md`, `MEMORY.md`)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "search_mode": {
+            "type": "string"
+          },
+          "settings_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjectAccess": {
+        "type": "object",
+        "description": "Effective caller access flags on a project.",
+        "properties": {
+          "manage": {
+            "type": "boolean"
+          },
+          "review": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjectLifecycleState": {
+        "type": "string",
+        "description": "Canonical project lifecycle state from the SQL ledger.",
+        "enum": [
+          "active",
+          "archived",
+          "deleted"
+        ]
+      },
+      "ProjectLink": {
+        "type": "object",
+        "description": "External source link attached to a project (`/api/v1/projects/{id}/links`).",
+        "required": [
+          "id",
+          "url",
+          "provider",
+          "container",
+          "kind",
+          "page_id",
+          "label",
+          "created_at"
+        ],
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "page_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LinkProvider"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjectManifest": {
+        "type": "object",
+        "description": "Machine-readable project manifest (`/api/v1/projects/{id}/manifest`).",
+        "required": [
+          "manifest_version",
+          "tenant_id",
+          "project",
+          "components",
+          "sync",
+          "authority",
+          "settings"
+        ],
+        "properties": {
+          "authority": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManifestComponent"
+            }
+          },
+          "manifest_version": {
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ManifestProject"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ManifestSettings"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/ManifestSync"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ReferenceSearchRequest": {
+        "type": "object",
+        "description": "Body for `POST /api/v1/projects/{id}/references/search`.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "entry_kind": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "provider": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "UploadReceipt": {
+        "type": "object",
+        "description": "Provenance receipt returned for an uploaded document (`/api/v1/projects/{id}/uploads`).",
+        "required": [
+          "id",
+          "tenant_id",
+          "project_id",
+          "source_label",
+          "declared_media_type",
+          "detected_format",
+          "raw_sha256",
+          "raw_len",
+          "object_ref",
+          "normalized_sha256",
+          "normalized_chars",
+          "segment_count",
+          "active_content_stripped",
+          "uncertain",
+          "uncertainty_reason",
+          "decoded_encoding",
+          "observed_time",
+          "event_time"
+        ],
+        "properties": {
+          "active_content_stripped": {
+            "type": "boolean"
+          },
+          "declared_media_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decoded_encoding": {
+            "type": "string"
+          },
+          "detected_format": {
+            "type": "string"
+          },
+          "event_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "normalized_chars": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "normalized_sha256": {
+            "type": "string"
+          },
+          "object_ref": {
+            "type": "string"
+          },
+          "observed_time": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "raw_len": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "raw_sha256": {
+            "type": "string"
+          },
+          "segment_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_label": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "uncertain": {
+            "type": "boolean"
+          },
+          "uncertainty_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

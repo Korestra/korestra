@@ -1,0 +1,18 @@
+[package]
+name = "korestra-exec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Running a command with a time limit, reading the web with an address guard, and reading MCP server entries"
+
+[dependencies]
+korestra-domain = { workspace = true }
+korestra-mcp-client = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+base64 = { workspace = true }
+libc = "0.2"

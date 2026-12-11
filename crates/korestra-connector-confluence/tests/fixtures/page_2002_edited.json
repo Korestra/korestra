@@ -1,0 +1,18 @@
+{
+  "id": "2002",
+  "status": "current",
+  "title": "Order execution latency",
+  "spaceId": "11101",
+  "parentId": "2001",
+  "version": { "number": 2, "createdAt": "2026-09-17T12:00:00.000Z", "authorId": "712020:owner", "message": "p99 regression note" },
+  "body": {
+    "storage": {
+      "value": "<h3>Order execution latency</h3><p>Measured on the sandbox harness: submit-to-ack p50 45ms, p99 180ms.</p><p>2026-09-17: p99 regressed to 310ms during the reconnect storm; see PLAT-101.</p>",
+      "representation": "storage"
+    }
+  },
+  "ancestors": [
+    { "id": "2001", "title": "Runbook (renamed)" }
+  ],
+  "_links": { "webui": "/spaces/WIKI/pages/2002/Order+execution+latency" }
+}

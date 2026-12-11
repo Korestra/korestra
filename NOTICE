@@ -1,0 +1,12 @@
+Korestra
+Copyright 2026 The Korestra Authors
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE).
+
+The web app bundles the Geist and Geist Mono fonts, Copyright 2024 The Geist
+Project Authors, licensed under the SIL Open Font License, Version 1.1
+(apps/web/public/LICENSE-Geist-fonts.txt).
+
+The web app includes elkjs (Eclipse Layout Kernel for JavaScript, transitive
+dependency of mermaid), shipped unmodified under the Eclipse Public License
+Version 2.0 (https://www.eclipse.org/legal/epl-2.0/).

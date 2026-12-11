@@ -1,0 +1,31 @@
+[package]
+name = "korestra-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Korestra as an MCP server: authenticated context, memory, reference, chat, and custom-agent tools"
+
+[[bin]]
+name = "korestra-mcp"
+path = "src/main.rs"
+
+[dependencies]
+korestra-domain = { workspace = true }
+axum = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+uuid = { workspace = true }

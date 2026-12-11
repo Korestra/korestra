@@ -1,0 +1,18 @@
+{
+  "id": "2003",
+  "status": "archived",
+  "title": "Risk limits (superseded)",
+  "spaceId": "11101",
+  "parentId": "2001",
+  "version": { "number": 2, "createdAt": "2026-09-17T11:00:00.000Z", "authorId": "712020:owner", "message": "archive after policy update" },
+  "body": {
+    "storage": {
+      "value": "<h3>Risk limits (superseded)</h3><p>Max position 100k USD; daily loss halt 2%.</p><p>Superseded by the compliance-approved limits doc.</p>",
+      "representation": "storage"
+    }
+  },
+  "ancestors": [
+    { "id": "2001", "title": "Trading Ops Runbook" }
+  ],
+  "_links": { "webui": "/spaces/WIKI/pages/2003" }
+}

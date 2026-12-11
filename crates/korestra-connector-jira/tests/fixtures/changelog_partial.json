@@ -1,0 +1,21 @@
+{
+  "values": [
+    {
+      "id": "101",
+      "created": "2026-08-03T11:00:00.000+0000",
+      "author": {
+        "displayName": "Alex Example"
+      },
+      "items": [
+        {
+          "field": "description",
+          "fromString": null,
+          "toString": "Edited"
+        }
+      ]
+    }
+  ],
+  "total": 5,
+  "startAt": 0,
+  "maxResults": 50
+}

@@ -1,0 +1,28 @@
+{
+  "status": "ahead",
+  "ahead_by": 2,
+  "behind_by": 0,
+  "files": [
+    {
+      "filename": "src/main.rs",
+      "status": "modified",
+      "sha": "m2",
+      "additions": 3,
+      "deletions": 1
+    },
+    {
+      "filename": ".env",
+      "status": "modified",
+      "sha": "s2",
+      "additions": 1,
+      "deletions": 0
+    },
+    {
+      "filename": "assets/logo.png",
+      "status": "modified",
+      "sha": "b2",
+      "additions": 0,
+      "deletions": 0
+    }
+  ]
+}

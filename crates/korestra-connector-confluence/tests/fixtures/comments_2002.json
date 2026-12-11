@@ -1,0 +1,21 @@
+{
+  "results": [
+    {
+      "id": "31001",
+      "status": "current",
+      "title": "Re: Order execution latency",
+      "parentId": "2002",
+      "createdAt": "2026-09-17T10:30:00.000Z",
+      "authorId": "712020:owner",
+      "resolved": false,
+      "body": {
+        "storage": {
+          "value": "<p>Confirmed on the replay harness; matches the Jira ticket.</p>",
+          "representation": "storage"
+        }
+      }
+    }
+  ],
+  "meta": { "total": 1 },
+  "_links": { "self": "/api/v2/footer-comments?page-id=2002&limit=50" }
+}

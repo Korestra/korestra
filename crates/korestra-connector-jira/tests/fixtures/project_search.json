@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "10000",
+      "key": "PLAT",
+      "name": "My Software Team",
+      "style": "next-gen",
+      "simplified": true
+    }
+  ],
+  "total": 1
+}

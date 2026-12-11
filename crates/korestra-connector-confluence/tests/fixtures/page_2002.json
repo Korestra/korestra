@@ -1,0 +1,18 @@
+{
+  "id": "2002",
+  "status": "current",
+  "title": "Order execution latency",
+  "spaceId": "11101",
+  "parentId": "2001",
+  "version": { "number": 1, "createdAt": "2026-09-17T10:05:00.000Z", "authorId": "712020:owner", "message": "initial" },
+  "body": {
+    "storage": {
+      "value": "<h3>Order execution latency</h3><p>Measured on the sandbox harness: submit-to-ack p50 45ms, p99 180ms.</p><ac:structured-macro ac:name=\"code\"><ac:parameter ac:name=\"language\">python</ac:parameter><ac:plain-text-body><![CDATA[latency_hist.observe(0.045)]]></ac:plain-text-body></ac:structured-macro>",
+      "representation": "storage"
+    }
+  },
+  "ancestors": [
+    { "id": "2001", "title": "Runbook (renamed)" }
+  ],
+  "_links": { "webui": "/spaces/WIKI/pages/2002/Order+execution+latency" }
+}
