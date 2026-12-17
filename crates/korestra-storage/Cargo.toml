@@ -20,7 +20,7 @@ hex = { workspace = true }
 async-trait = { workspace = true }
 keyring = { workspace = true }
 rand = { workspace = true }
-chacha20poly1305 = "0.10"
+chacha20poly1305 = "0.11"
 subtle = "2"
 base64 = { workspace = true }
 keyring-core = { workspace = true }
