@@ -47,14 +47,24 @@ pub fn offers_hour_cache(model_id: &str) -> bool {
     let Some(at) = id.find("claude-") else {
         return false;
     };
-    let words: Vec<&str> = id[at + "claude-".len()..].split('-').collect();
+    let rest = &id[at + "claude-".len()..];
+    // `claude-3-7-sonnet` and earlier models: 5 minutes only.
+    if rest.starts_with("v")
+        || rest.starts_with("instant")
+        || rest.starts_with("1-")
+        || rest.starts_with("2-")
+        || rest.starts_with("3-")
+    {
+        return false;
+    }
+    let words: Vec<&str> = rest.split('-').collect();
     match words.first().copied() {
-        Some("fable" | "mythos") => true,
         Some("opus" | "sonnet" | "haiku") => {
             let number = |i: usize| {
                 words
                     .get(i)
-                    // A date (`20250514`) or `v1:0` is not a version number.
+                    .and_then(|w| w.split(':').next())
+                    // A date (`20250514`) or `v1` is not a version number.
                     .filter(|w| w.len() <= 2)
                     .and_then(|w| w.parse::<u32>().ok())
             };
@@ -62,7 +72,9 @@ pub fn offers_hour_cache(model_id: &str) -> bool {
             let minor = number(2).unwrap_or(0);
             (major, minor) >= (4, 5)
         }
-        // `claude-3-7-sonnet` and older names: 5 minutes.
+        // Fable, Mythos, and any newer Claude lineage offer 1h caching
+        // (and a Bedrock refusal of `ttl` falls back to 5m automatically).
+        Some(first) if !first.is_empty() => true,
         _ => false,
     }
 }
