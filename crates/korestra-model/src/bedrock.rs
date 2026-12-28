@@ -121,41 +121,67 @@ pub fn base_model_id(id: &str) -> String {
     lower
 }
 
+/// Parse `(tier, major, minor)` for a modern `anthropic.claude-<tier>-<major>[-<minor>]...`
+/// id (after stripping `anthropic.claude-` and normalizing `.` to `-`).
+fn claude_tier_version(claude: &str) -> (&str, Option<(u32, u32)>) {
+    let words: Vec<&str> = claude.split('-').collect();
+    let tier = words.first().copied().unwrap_or("");
+    let number = |i: usize| {
+        words
+            .get(i)
+            .and_then(|w| w.split(':').next())
+            // A date (`20250514`) or `v1` is not a version number.
+            .filter(|w| w.len() <= 2)
+            .and_then(|w| w.parse::<u32>().ok())
+    };
+    let version = number(1).map(|major| (major, number(2).unwrap_or(0)));
+    (tier, version)
+}
+
 pub fn family(model_id: &str) -> Family {
     let id = base_model_id(model_id);
     if let Some(claude) = id.strip_prefix("anthropic.claude-") {
-        let is = |p: &str| claude.starts_with(p);
+        let normalized = claude.replace('.', "-");
         let adaptive = |can_disable: bool, xhigh: bool, max: bool| Family::ClaudeAdaptive {
             can_disable,
             xhigh,
             max,
         };
-        // The Claude API's thinking table, most specific
-        // first. Thinking always on: Fable, Mythos, and — refusing
-        // `disabled` — Opus 5.5 and Sonnet 5.5.
-        if is("fable-5") || is("mythos-5") || is("opus-5-5") || is("sonnet-5-5") {
-            return adaptive(false, true, true);
-        }
-        if is("opus-5") || is("sonnet-5") || is("haiku-5") || is("opus-4-8") || is("opus-4-7") {
-            return adaptive(true, true, true);
-        }
-        // `xhigh` arrived with Opus 4.7.
-        if is("opus-4-6") || is("sonnet-4-6") {
-            return adaptive(true, false, true);
-        }
-        if is("3-7-sonnet") || is("sonnet-4") || is("opus-4") || is("haiku-4") {
+        // Closed historical models first so future Claude versions and lineages
+        // default to adaptive thinking without requiring a code change.
+        if normalized.starts_with("3-7-") {
             return Family::ClaudeBudget;
         }
-        return Family::ClaudeNoThinking;
+        if normalized.starts_with("v")
+            || normalized.starts_with("instant")
+            || normalized.starts_with("1-")
+            || normalized.starts_with("2-")
+            || normalized.starts_with("3-")
+        {
+            return Family::ClaudeNoThinking;
+        }
+        return match claude_tier_version(&normalized) {
+            ("opus" | "sonnet" | "haiku", Some(v)) if v < (4, 6) => Family::ClaudeBudget,
+            // `xhigh` arrived with Opus 4.7.
+            ("opus" | "sonnet", Some((4, 6))) => adaptive(true, false, true),
+            // Earlier adaptive Claude models that accepted `thinking: disabled`.
+            ("opus" | "sonnet", Some((4, 7) | (4, 8) | (5, 0))) => adaptive(true, true, true),
+            ("haiku", Some(v)) if v <= (5, 5) => adaptive(true, true, true),
+            // Opus/Sonnet 5.5+, Fable, Mythos, and any future Claude model or
+            // lineage: adaptive thinking always on.
+            _ => adaptive(false, true, true),
+        };
     }
     if id.starts_with("openai.gpt-oss") {
         return Family::GptOss;
     }
-    if id.starts_with("openai.gpt-5") {
-        return Family::Gpt5;
-    }
-    if id.starts_with("openai.gpt-6") {
-        return Family::Gpt6;
+    if let Some((major, _)) = crate::responses::gpt_version(&id) {
+        if major == 5 {
+            return Family::Gpt5;
+        }
+        if major >= 6 {
+            return Family::Gpt6;
+        }
     }
     if id.starts_with("amazon.nova-2") {
         return Family::Nova2;
@@ -400,6 +426,49 @@ pub fn reasoning_plan(model_id: &str, options: ProviderOptions) -> ReasoningPlan
     }
 }
 
+/// Beta flag required by Claude on Amazon Bedrock for `thinking.block_binding`.
+const THINKING_BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
+
+/// How signed reasoning blocks and model-capability fallbacks are applied on
+/// Converse retries, driven by server responses rather than model names.
+#[derive(Debug, Clone, Copy, Default)]
+struct ReplayPolicy {
+    /// Omit replayed reasoning blocks from turns before the current user turn.
+    strip_prior: bool,
+    /// Omit all replayed reasoning blocks (fallback when `block_binding` is
+    /// unavailable, thinking is disabled, or a signature is invalid).
+    strip_all: bool,
+    /// Ask Bedrock to drop thinking blocks that fail the conversation prefix
+    /// check (`thinking.block_binding.prefix_mismatch_behavior = "drop_block"`
+    /// with `anthropic_beta: ["thinking-binding-controls-2026-08-01"]`).
+    drop_block: bool,
+    /// Replace `thinking: {type: "disabled"}` with adaptive low effort after
+    /// the model refuses disabling thinking.
+    force_adaptive_low: bool,
+    /// Step `output_config.effort` down from `xhigh`/`max` to `high` after the
+    /// model refuses a higher effort level.
+    cap_effort_high: bool,
+}
+
+/// Facts about a built Converse request needed to recover from 400 refusals
+/// without depending on hardcoded model names.
+#[derive(Debug, Clone, Copy)]
+struct RequestMeta {
+    /// Index in `body["messages"]` of the latest non-`toolResult` user turn.
+    current_turn_start: usize,
+    /// Whether `body["messages"]` still carries any replayed `reasoningContent`
+    /// block before `current_turn_start`.
+    remaining_prior_thinking: bool,
+    /// Whether `body["messages"]` still carries any replayed `reasoningContent`
+    /// block at all.
+    remaining_any_thinking: bool,
+    /// Whether `additionalModelRequestFields.thinking.type == "disabled"`.
+    thinking_disabled: bool,
+    /// Whether `additionalModelRequestFields.output_config.effort` is `xhigh`
+    /// or `max`.
+    effort_above_high: bool,
+}
+
 pub struct BedrockProvider {
     http: reqwest::Client,
     config: BedrockConfig,
@@ -422,6 +491,13 @@ pub struct BedrockProvider {
     send_summary: AtomicBool,
     /// Cleared when `bedrock-mantle` refuses web search for this model.
     send_web: AtomicBool,
+    /// Set for this turn after Bedrock refuses a prior turn's replayed thinking
+    /// block because the conversation prefix changed: omit earlier turns'
+    /// thinking so this turn keeps its own thinking and prompt cache intact.
+    strip_prior_thinking: AtomicBool,
+    /// Set for this turn after Bedrock refuses a replayed thinking block and
+    /// accepts `prefix_mismatch_behavior = "drop_block"`.
+    drop_stale_thinking: AtomicBool,
 }
 
 /// GPT models AWS offers web search to (the 5.4, 5.5 and 5.6 families,
@@ -457,6 +533,73 @@ fn asks_hour(blocks: &Value) -> bool {
             .is_some_and(|ms| ms.iter().any(|m| point_in(&m["content"])))
 }
 
+/// Add a beta identifier to `fields["anthropic_beta"]` without duplicates.
+fn add_anthropic_beta(fields: &mut Value, beta: &str) {
+    match fields
+        .get_mut("anthropic_beta")
+        .and_then(Value::as_array_mut)
+    {
+        Some(list) => {
+            if !list.iter().any(|v| v.as_str() == Some(beta)) {
+                list.push(json!(beta));
+            }
+        }
+        None => {
+            fields["anthropic_beta"] = json!([beta]);
+        }
+    }
+}
+
+/// Whether a lowercased 400 detail reports a thinking block that failed
+/// Claude's conversation prefix check.
+fn is_thinking_binding_mismatch(d: &str) -> bool {
+    d.contains("bound to a different conversation") || d.contains("prefix_mismatch_behavior")
+}
+
+/// Whether a lowercased 400 detail reports an invalid thinking-block signature.
+fn is_thinking_signature_error(d: &str) -> bool {
+    d.contains("signature") && d.contains("thinking")
+}
+
+/// Whether a lowercased 400 detail reports that the endpoint or model refused
+/// `thinking.block_binding` or its beta flag.
+fn is_block_binding_refused(d: &str) -> bool {
+    d.contains("block_binding")
+        || d.contains("thinking-binding-controls")
+        || d.contains("anthropic_beta")
+}
+
+/// Whether a lowercased 400 detail says an assistant `tool_use` turn is missing
+/// its leading thinking block.
+fn is_missing_thinking_error(d: &str) -> bool {
+    d.contains("expected") && d.contains("thinking") && d.contains("tool_use")
+}
+
+/// Whether a lowercased 400 detail says the model does not allow disabling
+/// thinking (`thinking: {type: "disabled"}`).
+fn is_thinking_disabled_refused(d: &str) -> bool {
+    d.contains("thinking") && (d.contains("disabled") || d.contains("between_tools"))
+}
+
+/// Whether a lowercased 400 detail says the requested `output_config.effort`
+/// level (`xhigh` / `max`) is not accepted by the model.
+fn is_effort_level_refused(d: &str) -> bool {
+    (d.contains("effort") || d.contains("output_config"))
+        && (d.contains("xhigh")
+            || d.contains("max")
+            || d.contains("not supported")
+            || d.contains("invalid")
+            || d.contains("expected"))
+}
+
+/// The message index named first in a block validation error, e.g.
+/// `messages.3.content.0: ...` -> `Some(3)`.
+fn error_message_index(d: &str) -> Option<usize> {
+    let rest = d.split("messages.").nth(1)?;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
 /// The failure an event-stream exception frame stands for.
 fn stream_exception(kind: &str, payload: &[u8]) -> ProviderFailure {
     let status = match kind {
@@ -486,6 +629,8 @@ impl BedrockProvider {
             send_stream: AtomicBool::new(true),
             send_summary: AtomicBool::new(true),
             send_web: AtomicBool::new(true),
+            strip_prior_thinking: AtomicBool::new(false),
+            drop_stale_thinking: AtomicBool::new(false),
         }
     }
 
@@ -511,7 +656,9 @@ impl BedrockProvider {
             !self.effort_refused(),
             plan,
             None,
+            ReplayPolicy::default(),
         )
+        .0
     }
 
     /// Cache points ask for an hour: the model offers it, the setting wants
@@ -536,6 +683,22 @@ impl BedrockProvider {
         )
     }
 
+    /// This model refused `thinking: {type: "disabled"}` in this process.
+    fn disable_thinking_refused(&self) -> bool {
+        crate::responses::refused(
+            &format!("no-disable {}", self.config.runtime_base()),
+            &self.config.model,
+        )
+    }
+
+    /// This model refused an `output_config.effort` above `high` in this process.
+    fn cap_effort_refused(&self) -> bool {
+        crate::responses::refused(
+            &format!("cap-effort {}", self.config.runtime_base()),
+            &self.config.model,
+        )
+    }
+
     /// `display`: a Claude that thinks adaptively is asked for a summary of
     /// its thinking — the newer ones return empty thinking otherwise.
     #[allow(clippy::too_many_arguments)]
@@ -549,7 +712,8 @@ impl BedrockProvider {
         reasoning: bool,
         plan: ReasoningPlan,
         tools: Option<&[crate::ToolDef]>,
-    ) -> Value {
+        policy: ReplayPolicy,
+    ) -> (Value, RequestMeta) {
         use crate::tools::Wire;
         /// One Converse turn: blocks that must lead (tool results; signed
         /// reasoning), the text, files, then blocks that end it (tool uses).
@@ -649,6 +813,29 @@ impl BedrockProvider {
                 },
             );
         }
+        let current_turn_start = turns
+            .iter()
+            .rposition(|t| {
+                t.role == "user" && !t.lead.iter().any(|b| b.get("toolResult").is_some())
+            })
+            .unwrap_or(0);
+        let is_reasoning = |b: &Value| b.get("reasoningContent").is_some();
+        if policy.strip_all || policy.strip_prior {
+            for (idx, t) in turns.iter_mut().enumerate() {
+                if t.role == "assistant"
+                    && (policy.strip_all || (policy.strip_prior && idx < current_turn_start))
+                {
+                    t.lead.retain(|b| !is_reasoning(b));
+                }
+            }
+        }
+        let remaining_prior_thinking = turns[..current_turn_start]
+            .iter()
+            .any(|t| t.role == "assistant" && t.lead.iter().any(is_reasoning));
+        let remaining_any_thinking = remaining_prior_thinking
+            || turns[current_turn_start..]
+                .iter()
+                .any(|t| t.role == "assistant" && t.lead.iter().any(is_reasoning));
         let mut messages: Vec<Value> = turns
             .into_iter()
             .map(|t| {
@@ -694,17 +881,61 @@ impl BedrockProvider {
         if !system.is_empty() {
             body["system"] = Value::Array(system);
         }
+        let mut fields = plan.fields.filter(|_| reasoning);
+        if policy.force_adaptive_low
+            && fields
+                .as_ref()
+                .is_some_and(|f| f["thinking"]["type"] == "disabled")
+        {
+            fields = Some(json!({
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "low"},
+            }));
+        }
+        if policy.cap_effort_high {
+            if let Some(f) = fields.as_mut() {
+                if matches!(
+                    f.pointer("/output_config/effort").and_then(Value::as_str),
+                    Some("xhigh" | "max")
+                ) {
+                    f["output_config"]["effort"] = json!("high");
+                }
+            }
+        }
+        let thinking_disabled = fields
+            .as_ref()
+            .is_some_and(|f| f["thinking"]["type"] == "disabled");
+        let effort_above_high = fields.as_ref().is_some_and(|f| {
+            matches!(
+                f.pointer("/output_config/effort").and_then(Value::as_str),
+                Some("xhigh" | "max")
+            )
+        });
+        if policy.drop_block && !thinking_disabled {
+            let mut obj = fields.unwrap_or_else(|| json!({"thinking": {"type": "adaptive"}}));
+            if !obj["thinking"].is_object() {
+                obj["thinking"] = json!({"type": "adaptive"});
+            }
+            obj["thinking"]["block_binding"] = json!({"prefix_mismatch_behavior": "drop_block"});
+            add_anthropic_beta(&mut obj, THINKING_BINDING_BETA);
+            fields = Some(obj);
+        }
         let mut inference = serde_json::Map::new();
         if let Some(max) = plan.max_tokens {
+            let max = if policy.force_adaptive_low {
+                max.max(16_000)
+            } else {
+                max
+            };
             inference.insert("maxTokens".into(), json!(max));
         }
-        if plan.temperature && temperature {
+        if plan.temperature && temperature && !policy.force_adaptive_low {
             inference.insert("temperature".into(), json!(0.0));
         }
         if !inference.is_empty() {
             body["inferenceConfig"] = Value::Object(inference);
         }
-        if let Some(mut fields) = plan.fields.filter(|_| reasoning) {
+        if let Some(mut fields) = fields {
             if display && fields["thinking"]["type"] == "adaptive" {
                 fields["thinking"]["display"] = json!("summarized");
             }
@@ -717,7 +948,16 @@ impl BedrockProvider {
                 "inputSchema": {"json": d.parameters},
             }})).collect::<Vec<_>>()});
         }
-        body
+        (
+            body,
+            RequestMeta {
+                current_turn_start,
+                remaining_prior_thinking,
+                remaining_any_thinking,
+                thinking_disabled,
+                effort_above_high,
+            },
+        )
     }
 
     async fn converse(
@@ -735,6 +975,10 @@ impl BedrockProvider {
         let first_stream = sink.is_some() && self.send_stream.load(Ordering::Relaxed);
         let first_display = sink.is_some() && self.send_summary.load(Ordering::Relaxed);
         let first_reasoning = !self.effort_refused();
+        let first_strip_prior = self.strip_prior_thinking.load(Ordering::Relaxed);
+        let first_drop_block = self.drop_stale_thinking.load(Ordering::Relaxed);
+        let first_adaptive_low = self.disable_thinking_refused();
+        let first_cap_effort = self.cap_effort_refused();
         let (mut cache, mut temperature, mut stream, mut display, mut reasoning) = (
             first_cache,
             first_temperature,
@@ -742,6 +986,16 @@ impl BedrockProvider {
             first_display,
             first_reasoning,
         );
+        let mut policy = ReplayPolicy {
+            strip_prior: first_strip_prior,
+            strip_all: false,
+            drop_block: first_drop_block,
+            force_adaptive_low: first_adaptive_low,
+            cap_effort_high: first_cap_effort,
+        };
+        let mut tried_strip_prior = first_strip_prior;
+        let mut tried_drop_block = first_drop_block;
+        let mut tried_strip_all = false;
         // Only a guessed control is dropped: a model Korestra knows no reasoning
         // fields for, asked with `reasoning_effort` like gpt-oss.
         let guessed = family(&self.config.model) == Family::Other && self.options.effort.is_some();
@@ -752,7 +1006,7 @@ impl BedrockProvider {
             } else {
                 reasoning_plan(&self.config.model, self.options)
             };
-            let body = self.converse_request(
+            let (body, meta) = self.converse_request(
                 &messages,
                 cache,
                 cache && hour,
@@ -761,6 +1015,7 @@ impl BedrockProvider {
                 reasoning,
                 plan,
                 tools,
+                policy,
             );
             // Writes are one-hour only when a one-hour point was placed.
             let long = asks_hour(&body["system"]) || asks_hour(&body["messages"]);
@@ -776,13 +1031,61 @@ impl BedrockProvider {
                 None => self.post(&body, long).await.map(|(reply, _)| reply),
             };
             match result {
-                // A model or Region that refuses cache points, `temperature`
-                // or a thinking summary: ask again without it, and stop
-                // sending it once that works.
+                // A model or Region that refuses cache points, `temperature`,
+                // a thinking summary, thinking/effort settings, or a replayed
+                // thinking block whose conversation prefix changed: recover and
+                // ask again regardless of model name.
                 Err(ProviderFailure::Rejected(400, detail)) => {
                     let d = detail.to_ascii_lowercase();
+                    if is_thinking_binding_mismatch(&d) {
+                        let in_prior_turn =
+                            error_message_index(&d).is_none_or(|idx| idx < meta.current_turn_start);
+                        if !tried_strip_prior && meta.remaining_prior_thinking && in_prior_turn {
+                            tried_strip_prior = true;
+                            policy.strip_prior = true;
+                        } else if !tried_drop_block && !meta.thinking_disabled {
+                            tried_drop_block = true;
+                            policy.drop_block = true;
+                        } else if !tried_strip_all && meta.remaining_any_thinking {
+                            tried_strip_all = true;
+                            policy.strip_all = true;
+                            policy.drop_block = false;
+                        } else {
+                            return Err(ProviderFailure::Rejected(400, detail));
+                        }
+                    } else if policy.drop_block && is_block_binding_refused(&d) {
+                        policy.drop_block = false;
+                        if !tried_strip_all && meta.remaining_any_thinking {
+                            tried_strip_all = true;
+                            policy.strip_all = true;
+                        }
+                    } else if policy.strip_prior && is_missing_thinking_error(&d) {
+                        policy.strip_prior = false;
+                        if !tried_drop_block && !meta.thinking_disabled {
+                            tried_drop_block = true;
+                            policy.drop_block = true;
+                        } else {
+                            return Err(ProviderFailure::Rejected(400, detail));
+                        }
+                    } else if !tried_strip_all
+                        && meta.remaining_any_thinking
+                        && is_thinking_signature_error(&d)
+                    {
+                        tried_strip_all = true;
+                        policy.strip_all = true;
+                        policy.drop_block = false;
+                    } else if meta.thinking_disabled
+                        && !policy.force_adaptive_low
+                        && is_thinking_disabled_refused(&d)
+                    {
+                        policy.force_adaptive_low = true;
+                    } else if meta.effort_above_high
+                        && !policy.cap_effort_high
+                        && is_effort_level_refused(&d)
+                    {
+                        policy.cap_effort_high = true;
                     // A refused lifetime first: the cache itself may stay.
-                    if cache && hour && d.contains("ttl") {
+                    } else if cache && hour && d.contains("ttl") {
                         hour = false;
                     } else if cache && d.contains("cache") {
                         cache = false;
@@ -828,6 +1131,50 @@ impl BedrockProvider {
                         if was && !now {
                             flag.store(false, Ordering::Relaxed);
                         }
+                    }
+                    if policy.strip_prior != first_strip_prior {
+                        self.strip_prior_thinking
+                            .store(policy.strip_prior, Ordering::Relaxed);
+                        if policy.strip_prior {
+                            tracing::warn!(
+                                model = %self.config.model,
+                                "Bedrock rejected a thinking block from an earlier turn because \
+                                 the conversation prefix changed; omitting prior turns' thinking \
+                                 for this turn"
+                            );
+                        }
+                    }
+                    if policy.drop_block != first_drop_block {
+                        self.drop_stale_thinking
+                            .store(policy.drop_block, Ordering::Relaxed);
+                        if policy.drop_block {
+                            tracing::warn!(
+                                model = %self.config.model,
+                                "Bedrock rejected a replayed thinking block because the \
+                                 conversation prefix changed; retrying with \
+                                 prefix_mismatch_behavior=drop_block"
+                            );
+                        }
+                    }
+                    if !first_adaptive_low && policy.force_adaptive_low {
+                        crate::responses::remember_refusal(
+                            &format!("no-disable {}", self.config.runtime_base()),
+                            &self.config.model,
+                        );
+                        tracing::warn!(
+                            model = %self.config.model,
+                            "Bedrock refused thinking:disabled for this model; using adaptive low effort"
+                        );
+                    }
+                    if !first_cap_effort && policy.cap_effort_high {
+                        crate::responses::remember_refusal(
+                            &format!("cap-effort {}", self.config.runtime_base()),
+                            &self.config.model,
+                        );
+                        tracing::warn!(
+                            model = %self.config.model,
+                            "Bedrock refused effort above high for this model; capping at high"
+                        );
                     }
                     if first_reasoning && !reasoning {
                         crate::responses::remember_refusal(

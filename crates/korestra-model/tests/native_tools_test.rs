@@ -505,3 +505,487 @@ async fn up_to_twenty_calls_a_step_and_no_more() {
         .unwrap();
     assert_eq!(calls_of(&custom.step).len(), 20);
 }
+
+fn signed_tool_call(tool: &str, query: &str, thinking: &str, sig: &str) -> String {
+    json!({
+        "type": "tool_calls",
+        "calls": [{"tool": tool, "args": {"query": query}}],
+        "replay": {
+            "bedrock": [{
+                "reasoningContent": {
+                    "reasoningText": {"text": thinking, "signature": sig}
+                }
+            }]
+        }
+    })
+    .to_string()
+}
+
+/// A follow-up turn replaying an earlier turn's signed thinking block after
+/// `system`, `tools`, or history changed: Bedrock Opus 5.6 returns 400
+/// `bound to a different conversation`. Korestra strips the stale prior-turn
+/// thinking block (without touching the current turn's own thinking on later
+/// calls) and keeps native tools enabled even when the error mentions `tools`.
+#[tokio::test]
+async fn bedrock_recovers_from_stale_prior_turn_thinking_block_on_followup() {
+    let server = FakeHttp::start(|r| {
+        let body = r.json();
+        let messages = body["messages"].as_array().cloned().unwrap_or_default();
+        // Prior turn's second assistant call is at messages[3].
+        let stale_present = messages
+            .get(3)
+            .and_then(|m| m["content"].as_array())
+            .is_some_and(|c| c.iter().any(|b| b.get("reasoningContent").is_some()));
+        if stale_present {
+            return (
+                400,
+                json!({
+                    "message": "The model returned the following errors: messages.3.content.0: \
+                                Invalid `signature` in `thinking` block. The block is bound to a \
+                                different conversation. Remove the block, or set \
+                                `thinking.block_binding.prefix_mismatch_behavior` to \
+                                \"drop_block\". That setting requires the \
+                                `thinking-binding-controls-2026-08-01` value in the \
+                                `anthropic-beta` header. The `tools` list differs from the one \
+                                this block was created with."
+                })
+                .to_string(),
+            );
+        }
+        if messages.len() == 7 {
+            // Follow-up call 1: return a new tool call with fresh signed thinking.
+            (
+                200,
+                json!({
+                    "output": {"message": {"role": "assistant", "content": [
+                        {"reasoningContent": {"reasoningText": {"text": "Fresh turn thought.", "signature": "sig_new"}}},
+                        {"toolUse": {"toolUseId": "tooluse_new", "name": "search_memory", "input": {"query": "followup"}}}
+                    ]}},
+                    "stopReason": "tool_use",
+                    "usage": {"inputTokens": 10, "outputTokens": 4, "totalTokens": 14}
+                })
+                .to_string(),
+            )
+        } else {
+            // Follow-up call 2: current turn's thinking must still be present.
+            (
+                200,
+                json!({
+                    "output": {"message": {"role": "assistant", "content": [{"text": "Follow-up answer [M1]."}]}},
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 12, "outputTokens": 5, "totalTokens": 17}
+                })
+                .to_string(),
+            )
+        }
+    })
+    .await;
+
+    let provider = BedrockProvider::new(bedrock(&server.base, "us.anthropic.claude-opus-5-6"))
+        .with_options(korestra_model::ProviderOptions {
+            effort: Some(korestra_model::Effort::High),
+            ..Default::default()
+        });
+    let svc = service(provider);
+
+    // Prior completed turn with two tool calls, then a follow-up question.
+    let mut convo = vec![
+        msg("system", "Use memory."),
+        msg("user", "First question"),
+        msg(
+            "assistant",
+            &signed_tool_call("search_memory", "a", "Thought 1", "sig1"),
+        ),
+        msg(
+            "user",
+            &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M1"}}])),
+        ),
+        msg(
+            "assistant",
+            &signed_tool_call("search_memory", "b", "Thought 2", "sig2"),
+        ),
+        msg(
+            "user",
+            &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M2"}}])),
+        ),
+        msg("assistant", "First answer [M1]."),
+        msg("user", "Follow-up question"),
+    ];
+
+    let step1 = svc.run_agent_step(&request(convo.clone())).await.unwrap();
+    assert_eq!(
+        calls_of(&step1.step),
+        vec![("search_memory".to_string(), json!({"query": "followup"}))]
+    );
+    // Attempt 1 failed 400; attempt 2 stripped prior thinking and succeeded.
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2, "retried once after 400");
+    let retry_msgs = seen[1].json()["messages"].as_array().cloned().unwrap();
+    assert!(
+        retry_msgs[1]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|b| b.get("reasoningContent").is_none()),
+        "prior turn 1 thinking stripped"
+    );
+    assert!(
+        retry_msgs[3]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|b| b.get("reasoningContent").is_none()),
+        "prior turn 2 thinking stripped"
+    );
+    assert!(
+        seen[1].json()["toolConfig"].is_object(),
+        "native tools must not be disabled when the prefix-mismatch message mentions tools"
+    );
+
+    // Call 2 of the same follow-up turn remembers to omit prior thinking and
+    // preserves the current turn's fresh signed thinking with no extra 400.
+    convo.push(msg("assistant", &step1.raw));
+    convo.push(msg(
+        "user",
+        &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M1"}}])),
+    ));
+    let step2 = svc.run_agent_step(&request(convo)).await.unwrap();
+    assert!(matches!(step2.step, AgentStep::Answer { .. }));
+    let seen = server.seen();
+    assert_eq!(seen.len(), 3, "no wasted 400 on call 2 of the same turn");
+    let call2_msgs = seen[2].json()["messages"].as_array().cloned().unwrap();
+    assert!(
+        call2_msgs[3]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|b| b.get("reasoningContent").is_none()),
+        "prior turn thinking stays stripped"
+    );
+    assert_eq!(
+        call2_msgs[7]["content"][0],
+        json!({"reasoningContent": {"reasoningText": {"text": "Fresh turn thought.", "signature": "sig_new"}}}),
+        "current turn's own thinking is preserved"
+    );
+}
+
+/// When a prefix mismatch hits a thinking block inside the current turn (for
+/// example after in-turn compaction), Bedrock is asked again with
+/// `thinking.block_binding.prefix_mismatch_behavior = "drop_block"` and the
+/// `thinking-binding-controls-2026-08-01` beta — even when no explicit effort
+/// was configured.
+#[tokio::test]
+async fn bedrock_retries_current_turn_prefix_mismatch_with_drop_block_beta() {
+    let server = FakeHttp::start(|r| {
+        let body = r.json();
+        let fields = &body["additionalModelRequestFields"];
+        let has_drop =
+            fields["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block";
+        let has_beta = fields["anthropic_beta"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v == "thinking-binding-controls-2026-08-01"));
+        if has_drop && has_beta {
+            (
+                200,
+                json!({
+                    "output": {"message": {"role": "assistant", "content": [{"text": "Recovered [M1]."}]}},
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 8, "outputTokens": 3, "totalTokens": 11}
+                })
+                .to_string(),
+            )
+        } else {
+            (
+                400,
+                json!({
+                    "message": "The model returned the following errors: messages.1.content.0: \
+                                Invalid `signature` in `thinking` block. The block is bound to a \
+                                different conversation. Remove the block, or set \
+                                `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"."
+                })
+                .to_string(),
+            )
+        }
+    })
+    .await;
+
+    // effort = None -> plan.fields starts as None; recovery must synthesize
+    // `thinking: {type: "adaptive", block_binding: ...}` and `anthropic_beta`.
+    let svc = service(BedrockProvider::new(bedrock(
+        &server.base,
+        "us.anthropic.claude-opus-5-6",
+    )));
+    let messages = vec![
+        msg("system", "Use memory."),
+        msg("user", "Current question"),
+        msg(
+            "assistant",
+            &signed_tool_call("search_memory", "kiln", "Thought", "sig_cur"),
+        ),
+        msg(
+            "user",
+            &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M1"}}])),
+        ),
+    ];
+
+    let step = svc
+        .run_agent_step(&request(messages.clone()))
+        .await
+        .unwrap();
+    assert!(matches!(step.step, AgentStep::Answer { .. }));
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2);
+    let fields = &seen[1].json()["additionalModelRequestFields"];
+    assert_eq!(
+        fields["thinking"],
+        json!({"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}})
+    );
+    assert_eq!(
+        fields["anthropic_beta"],
+        json!(["thinking-binding-controls-2026-08-01"])
+    );
+
+    // Subsequent call on the same provider remembers `drop_block` immediately.
+    let step2 = svc.run_agent_step(&request(messages)).await.unwrap();
+    assert!(matches!(step2.step, AgentStep::Answer { .. }));
+    assert_eq!(server.seen().len(), 3, "no second 400 on the next call");
+}
+
+/// If a model rejects stripping prior-turn thinking with
+/// `Expected thinking or redacted_thinking, but found tool_use`, Bedrock
+/// restores the prior thinking blocks and retries with `drop_block`.
+#[tokio::test]
+async fn bedrock_falls_back_to_drop_block_when_prior_strip_is_refused() {
+    let server = FakeHttp::start(|r| {
+        let body = r.json();
+        let fields = &body["additionalModelRequestFields"];
+        let has_drop =
+            fields["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block";
+        let has_beta = fields["anthropic_beta"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v == "thinking-binding-controls-2026-08-01"));
+        let has_thinking = body["messages"][1]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b.get("reasoningContent").is_some());
+        if has_drop && has_beta && has_thinking {
+            (
+                200,
+                json!({
+                    "output": {"message": {"role": "assistant", "content": [{"text": "Recovered [M1]."}]}},
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 8, "outputTokens": 3, "totalTokens": 11}
+                })
+                .to_string(),
+            )
+        } else if !has_thinking {
+            (
+                400,
+                json!({
+                    "message": "messages.1.content.0.type: Expected `thinking` or \
+                                `redacted_thinking`, but found `tool_use`."
+                })
+                .to_string(),
+            )
+        } else {
+            (
+                400,
+                json!({
+                    "message": "messages.1.content.0: Invalid `signature` in `thinking` block. \
+                                The block is bound to a different conversation."
+                })
+                .to_string(),
+            )
+        }
+    })
+    .await;
+
+    let svc = service(
+        BedrockProvider::new(bedrock(&server.base, "us.anthropic.claude-opus-5-6")).with_options(
+            korestra_model::ProviderOptions {
+                effort: Some(korestra_model::Effort::High),
+                ..Default::default()
+            },
+        ),
+    );
+    let convo = vec![
+        msg("system", "Use memory."),
+        msg("user", "First question"),
+        msg(
+            "assistant",
+            &signed_tool_call("search_memory", "a", "Thought 1", "sig1"),
+        ),
+        msg(
+            "user",
+            &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M1"}}])),
+        ),
+        msg("assistant", "First answer [M1]."),
+        msg("user", "Follow-up question"),
+    ];
+
+    let step = svc.run_agent_step(&request(convo)).await.unwrap();
+    assert!(matches!(step.step, AgentStep::Answer { .. }));
+    assert_eq!(
+        server.seen().len(),
+        3,
+        "initial -> prior strip refused -> drop_block succeeds"
+    );
+}
+
+/// If an endpoint refuses `block_binding` itself (for example GovCloud or an
+/// older Claude model returning `Extra inputs are not permitted`), Bedrock
+/// falls back to stripping replayed thinking blocks instead of failing.
+#[tokio::test]
+async fn bedrock_falls_back_to_stripping_thinking_when_block_binding_is_refused() {
+    let server = FakeHttp::start(|r| {
+        let body = r.json();
+        let has_block_binding = body
+            .pointer("/additionalModelRequestFields/thinking/block_binding")
+            .is_some();
+        let has_thinking = body["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|m| {
+                m["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|b| b.get("reasoningContent").is_some())
+            });
+        if has_block_binding {
+            (
+                400,
+                json!({"message": "thinking.adaptive.block_binding: Extra inputs are not permitted"})
+                    .to_string(),
+            )
+        } else if has_thinking {
+            (
+                400,
+                json!({
+                    "message": "messages.1.content.0: Invalid `signature` in `thinking` block. \
+                                The block is bound to a different conversation."
+                })
+                .to_string(),
+            )
+        } else {
+            (
+                200,
+                json!({
+                    "output": {"message": {"role": "assistant", "content": [{"text": "Done [M1]."}]}},
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 5, "outputTokens": 2, "totalTokens": 7}
+                })
+                .to_string(),
+            )
+        }
+    })
+    .await;
+
+    let svc = service(
+        BedrockProvider::new(bedrock(&server.base, "us.anthropic.claude-opus-5-6")).with_options(
+            korestra_model::ProviderOptions {
+                effort: Some(korestra_model::Effort::Medium),
+                ..Default::default()
+            },
+        ),
+    );
+    let messages = vec![
+        msg("system", "Use memory."),
+        msg("user", "Current question"),
+        msg(
+            "assistant",
+            &signed_tool_call("search_memory", "kiln", "Thought", "sig_cur"),
+        ),
+        msg(
+            "user",
+            &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M1"}}])),
+        ),
+    ];
+
+    let step = svc.run_agent_step(&request(messages)).await.unwrap();
+    assert!(matches!(step.step, AgentStep::Answer { .. }));
+    let seen = server.seen();
+    assert_eq!(
+        seen.len(),
+        3,
+        "initial -> drop_block refused -> stripped thinking"
+    );
+    assert!(seen[2].json()["additionalModelRequestFields"]["thinking"]
+        .get("block_binding")
+        .is_none());
+    assert!(seen[2].json()["messages"][1]["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b.get("reasoningContent").is_none()));
+}
+
+/// Thinking-block prefix-mismatch recovery does not depend on model names: an
+/// opaque Bedrock application inference profile ARN (or any future model id)
+/// recovers through `drop_block` + beta flag when Bedrock returns the error.
+#[tokio::test]
+async fn bedrock_recovers_thinking_binding_mismatch_for_opaque_profile_arn() {
+    let server = FakeHttp::start(|r| {
+        let body = r.json();
+        let fields = &body["additionalModelRequestFields"];
+        let has_drop =
+            fields["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block";
+        let has_beta = fields["anthropic_beta"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v == "thinking-binding-controls-2026-08-01"));
+        if has_drop && has_beta {
+            (
+                200,
+                json!({
+                    "output": {"message": {"role": "assistant", "content": [{"text": "Recovered [M1]."}]}},
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 6, "outputTokens": 2, "totalTokens": 8}
+                })
+                .to_string(),
+            )
+        } else {
+            (
+                400,
+                json!({
+                    "message": "The model returned the following errors: messages.1.content.0: \
+                                Invalid `signature` in `thinking` block. The block is bound to a \
+                                different conversation. Remove the block, or set \
+                                `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"."
+                })
+                .to_string(),
+            )
+        }
+    })
+    .await;
+
+    let arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/custom-profile";
+    let svc = service(BedrockProvider::new(bedrock(&server.base, arn)));
+    let messages = vec![
+        msg("system", "Use memory."),
+        msg("user", "Current question"),
+        msg(
+            "assistant",
+            &signed_tool_call("search_memory", "kiln", "Thought", "sig_arn"),
+        ),
+        msg(
+            "user",
+            &format!("TOOL_RESULTS_DATA: {}", json!([{"result": {"id": "M1"}}])),
+        ),
+    ];
+
+    let step = svc.run_agent_step(&request(messages)).await.unwrap();
+    assert!(matches!(step.step, AgentStep::Answer { .. }));
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(
+        seen[1].json()["additionalModelRequestFields"]["thinking"]["block_binding"]
+            ["prefix_mismatch_behavior"],
+        "drop_block"
+    );
+    assert_eq!(
+        seen[1].json()["additionalModelRequestFields"]["anthropic_beta"],
+        json!(["thinking-binding-controls-2026-08-01"])
+    );
+}

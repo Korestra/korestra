@@ -199,6 +199,13 @@ fn bedrock_efforts_follow_each_model() {
     let all = ["none", "low", "medium", "high", "xhigh", "max"];
     for (model, expected) in [
         ("global.anthropic.claude-haiku-5-5", &all[..]),
+        ("us.anthropic.claude-opus-5-6", &all[1..]),
+        ("us.anthropic.claude-sonnet-5-6", &all[1..]),
+        // Unreleased future Claude versions/lineages default to always-on adaptive.
+        ("us.anthropic.claude-opus-5-7", &all[1..]),
+        ("global.anthropic.claude-opus-6", &all[1..]),
+        ("global.anthropic.claude-aurora-1", &all[1..]),
+        ("us.openai.gpt-7", &all[..]),
         ("us.anthropic.claude-opus-5-5", &all[1..]),
         ("us.anthropic.claude-sonnet-5-5", &all[1..]),
         ("us.anthropic.claude-sonnet-5", &all[..]),
@@ -218,6 +225,71 @@ fn bedrock_efforts_follow_each_model() {
     ] {
         assert_eq!(efforts_for(model), expected, "{model}");
     }
+}
+
+#[tokio::test]
+async fn bedrock_recovers_dynamically_when_a_model_refuses_disabled_thinking_or_xhigh_effort() {
+    let server = FakeHttp::start(|r| {
+        let body = r.json();
+        let fields = &body["additionalModelRequestFields"];
+        if fields["thinking"]["type"] == "disabled" {
+            return (
+                400,
+                json!({"message": "\"thinking.type.disabled\" is not supported for this model"})
+                    .to_string(),
+            );
+        }
+        if fields["output_config"]["effort"] == "xhigh" {
+            return (
+                400,
+                json!({"message": "output_config.effort: xhigh is not supported for this model"})
+                    .to_string(),
+            );
+        }
+        (200, converse_ok("ok"))
+    })
+    .await;
+
+    // A model whose family initially allowed `thinking: disabled` refuses it at
+    // runtime -> retries with adaptive low effort and remembers it.
+    let model = "global.anthropic.claude-haiku-5-5";
+    let provider =
+        BedrockProvider::new(bedrock(&server.base, model)).with_options(options(Some("none")));
+    provider.complete("hi".into()).await.unwrap();
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(
+        seen[1].json()["additionalModelRequestFields"],
+        json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}})
+    );
+    assert!(
+        seen[1].json()["inferenceConfig"]["maxTokens"]
+            .as_u64()
+            .unwrap()
+            >= 16_000,
+        "adaptive fallback gets thinking room"
+    );
+
+    // Second provider for the same endpoint + model remembers the refusal.
+    let provider2 =
+        BedrockProvider::new(bedrock(&server.base, model)).with_options(options(Some("none")));
+    provider2.complete("hi again".into()).await.unwrap();
+    assert_eq!(
+        server.seen().len(),
+        3,
+        "no second 400 after refusal remembered"
+    );
+
+    // A model that refuses `xhigh` steps down to `high` and remembers it.
+    let xhigh_provider =
+        BedrockProvider::new(bedrock(&server.base, model)).with_options(options(Some("xhigh")));
+    xhigh_provider.complete("deep".into()).await.unwrap();
+    let seen = server.seen();
+    assert_eq!(seen.len(), 5);
+    assert_eq!(
+        seen[4].json()["additionalModelRequestFields"]["output_config"]["effort"],
+        "high"
+    );
 }
 
 #[tokio::test]
@@ -243,7 +315,17 @@ async fn new_claude_models_on_bedrock_think_adaptively_at_the_effort_asked() {
             "xhigh",
             json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": "xhigh"}}),
         ),
-        // Opus 5.5 and Sonnet 5.5 refuse "disabled": none becomes low.
+        // Opus 5.5, Sonnet 5.5, Opus 5.6 and Sonnet 5.6 refuse "disabled": none becomes low.
+        (
+            "us.anthropic.claude-opus-5-6",
+            "none",
+            json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+        ),
+        (
+            "us.anthropic.claude-sonnet-5-6",
+            "none",
+            json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+        ),
         (
             "us.anthropic.claude-opus-5-5",
             "none",
